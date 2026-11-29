@@ -1,6 +1,12 @@
 """
 8c — Pemodelan LightGBM dengan RandomizedSearchCV.
 
+PERBAIKAN V2:
+- Menambahkan FeatureEngineer (sebelumnya tidak ada pada LightGBM).
+- Fitur turunan: rasio_lb_lt, luas_total, estimasi_nilai_tanah, total_kamar,
+  luas_per_lantai, rasio_kamar_luas, ntz_x_lb.
+- Ruang hyperparameter lebih luas, N_ITER=200.
+
 predict() langsung menghasilkan harga dalam Rupiah.
 """
 import os
@@ -11,7 +17,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from sklearn.base import clone
+from sklearn.base import BaseEstimator, TransformerMixin, clone
 from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
@@ -32,7 +38,7 @@ from lightgbm import LGBMRegressor
 # ===========================================================================
 
 SEED = 42
-N_ITER = int(os.environ.get("N_ITER", 100))
+N_ITER = int(os.environ.get("N_ITER", 200))
 FOLDS = 5
 N_BOOTSTRAP = 2000
 
@@ -209,6 +215,44 @@ def baca_data():
 # 4. KONFIGURASI MODEL DAN RUANG PARAMETER
 # ===========================================================================
 
+FITUR_TURUNAN = [
+    "rasio_lb_lt",
+    "luas_total",
+    "estimasi_nilai_tanah",
+    "total_kamar",
+    "luas_per_lantai",
+    "rasio_kamar_luas",
+    "ntz_x_lb",
+]
+
+
+class FeatureEngineer(BaseEstimator, TransformerMixin):
+    """Menambahkan fitur turunan domain properti secara deterministik (tanpa leakage)."""
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X):
+        X = X.copy()
+        lt = X["luas tanah"].astype(float)
+        lb = X["luas bangunan"].astype(float)
+        kt = X["kamar tidur"].astype(float)
+        km = X["kamar mandi"].astype(float)
+        ntz = X["Nilai Tanah Zona"].astype(float)
+        jl = X["jumlah lantai"].astype(float)
+
+        total_kamar = kt + km
+
+        X["rasio_lb_lt"] = np.where(lt > 0, lb / lt, np.nan)
+        X["luas_total"] = lt + lb
+        X["estimasi_nilai_tanah"] = lt * ntz
+        X["total_kamar"] = total_kamar
+        X["luas_per_lantai"] = np.where(jl > 0, lb / jl, lb)
+        X["rasio_kamar_luas"] = np.where(lb > 0, total_kamar / lb, np.nan)
+        X["ntz_x_lb"] = ntz * lb
+        return X
+
+
 def konfigurasi_model():
     estimator = LGBMRegressor(
         random_state=SEED,
@@ -218,14 +262,15 @@ def konfigurasi_model():
     )
 
     param_distributions = {
-        "n_estimators": [200, 500, 800],
-        "num_leaves": [15, 31],
-        "max_depth": [5, 7, 9],
-        "min_child_samples": [10, 20, 40],
-        "learning_rate": [0.03, 0.05, 0.1],
-        "subsample": [0.8, 1.0],
-        "colsample_bytree": [0.8, 1.0],
-        "reg_lambda": [0, 1, 5],
+        "n_estimators": [300, 500, 800, 1200],
+        "num_leaves": [15, 31, 50, 63],
+        "max_depth": [5, 7, 9, 12, -1],
+        "min_child_samples": [5, 10, 20, 30],
+        "learning_rate": [0.01, 0.02, 0.05, 0.08],
+        "subsample": [0.7, 0.8, 0.9, 1.0],
+        "colsample_bytree": [0.6, 0.7, 0.8, 0.9],
+        "reg_lambda": [0, 1, 5, 10],
+        "reg_alpha": [0, 0.1, 0.5, 1],
     }
 
     return estimator, param_distributions
@@ -267,14 +312,16 @@ def main():
     print(f"Numerik  : {numeric}")
     print(f"Tuning   : {N_ITER} iterasi RandomizedSearchCV")
     print(f"Evaluasi : {FOLDS} outer fold")
-    print("Target   : log1p saat training; prediksi dalam Rupiah")
+    print("Target   : log1p(harga) → prediksi dalam Rupiah (TransformedTargetRegressor + FeatureEngineer)")
+
+    numeric_fe = numeric + FITUR_TURUNAN
 
     preprocessor = ColumnTransformer(
         transformers=[
             (
                 "num",
                 SimpleImputer(strategy="median", add_indicator=True),
-                numeric,
+                numeric_fe,
             ),
             (
                 "cat",
@@ -324,6 +371,7 @@ def main():
     estimator, param_distributions = konfigurasi_model()
 
     pipeline = Pipeline([
+        ("fe", FeatureEngineer()),
         ("pre", clone(preprocessor)),
         (
             "model",

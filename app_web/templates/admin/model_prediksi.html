@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Admin — Perbarui Model Prediksi{% endblock %}
+{% block content %}
+<div class="mb-3">
+  <h1 class="h3 fw-bold mb-1">Perbarui Model Prediksi</h1>
+  <p class="text-muted mb-0">
+    Pantau versi model aktif (Random Forest, XGBoost, LightGBM), latih kandidat baru dari data tambahan, lalu terapkan atau batalkan.
+    <code>data_test.csv</code> dipertahankan terpisah dari data pelatihan.
+  </p>
+</div>
+
+{% if db_error %}
+<div class="alert alert-danger">{{ db_error }}</div>
+{% endif %}
+
+<!-- Status Artefak & Data -->
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="card p-3 stat-card {{ 'success' if model_status.ready else 'warning' }}">
+      <div class="small text-muted">Status Model di Memori</div>
+      <div class="h5 fw-bold mb-0">{{ '3/3 Model Aktif' if model_status.ready else (model_status.loaded|length ~ '/3 Model Aktif') }}</div>
+      <div class="small text-muted">{{ model_status.model_dir }}</div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card p-3 stat-card">
+      <div class="small text-muted">Data Rumah Baru di DB (sejak dataset awal)</div>
+      <div class="h5 fw-bold mb-0">{{ new_data_count }} baris</div>
+      <div class="small text-muted">Dari input admin &amp; impor iklan terjual</div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card p-3 stat-card {{ 'success' if (data_train_exists and data_test_exists) else 'danger' }}">
+      <div class="small text-muted">Prasyarat Pelatihan Ulang</div>
+      <div class="small mt-1">
+        data_train.csv: <strong>{{ 'Tersedia' if data_train_exists else 'Tidak ditemukan' }}</strong><br>
+        data_test.csv: <strong>{{ 'Tersedia' if data_test_exists else 'Tidak ditemukan' }}</strong>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Evaluasi Model Aktif (dari CSV hasil_evaluasi_*.csv / DB) -->
+<div class="card mb-4">
+  <div class="card-header bg-white fw-bold">Evaluasi Model Aktif Saat Ini</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Algoritma</th>
+          <th>Sumber</th>
+          <th class="text-end">R²</th>
+          <th class="text-end">MAE</th>
+          <th class="text-end">RMSE</th>
+          <th class="text-end">MAPE</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if active_models %}
+          {% for m in active_models %}
+          <tr>
+            <td class="fw-semibold">{{ m.algoritma }}</td>
+            <td class="small">DB ({{ m.tanggal_pelatihan }}, {{ m.jumlah_data }} data)</td>
+            <td class="text-end fw-semibold">{{ '%.4f'|format(m.r2) }}</td>
+            <td class="text-end">{{ m.mae|rupiah }}</td>
+            <td class="text-end">{{ m.rmse|rupiah }}</td>
+            <td class="text-end">{{ ('%.2f'|format(m.mape) ~ '%') if m.mape is not none else '-' }}</td>
+          </tr>
+          {% endfor %}
+        {% elif model_status.eval_metrics %}
+          {% for key, m in model_status.eval_metrics.items() %}
+          <tr>
+            <td class="fw-semibold">{{ m.Model }}</td>
+            <td class="small">CSV Evaluasi Testing</td>
+            <td class="text-end fw-semibold">{{ '%.4f'|format(m.R2) }}</td>
+            <td class="text-end">{{ m.MAE|rupiah }}</td>
+            <td class="text-end">{{ m.RMSE|rupiah }}</td>
+            <td class="text-end">{{ '%.2f'|format(m.MAPE) }}%</td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr><td colspan="6" class="text-center py-4 text-muted">Belum ada catatan evaluasi di database atau CSV.</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Pelatihan Kandidat Baru -->
+<div class="card p-4">
+  <h2 class="h5 fw-bold mb-2">Pelatihan Ulang Kandidat Model</h2>
+  {% if not (data_train_exists and data_test_exists) %}
+  <div class="alert alert-warning mb-0">
+    Prasyarat pelatihan ulang belum lengkap (<code>data_train.csv</code> atau <code>data_test.csv</code> tidak ditemukan).
+    Prediksi tetap dilayani menggunakan model aktif saat ini.
+  </div>
+  {% else %}
+    <form method="post" class="mb-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" name="aksi" value="latih" class="btn btn-primary">
+        <i class="bi bi-arrow-repeat me-1"></i>Mulai Pelatihan Ulang Kandidat (RF, XGBoost, LightGBM)
+      </button>
+    </form>
+
+    {% if candidate %}
+    <div class="border rounded p-3 bg-light">
+      <h3 class="h6 fw-bold mb-2">Evaluasi Kandidat Baru ({{ candidate.trained_at }} &middot; {{ candidate.jumlah_data }} data latih, {{ candidate.jumlah_test }} data uji)</h3>
+      <div class="table-responsive mb-3">
+        <table class="table table-sm bg-white mb-0">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th class="text-end">R² Testing</th>
+              <th class="text-end">MAE</th>
+              <th class="text-end">RMSE</th>
+              <th class="text-end">MAPE</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for key, m in candidate.results.items() %}
+            <tr>
+              <td class="fw-semibold">{{ m.Model }}</td>
+              <td class="text-end fw-semibold text-primary">{{ '%.4f'|format(m.R2) }}</td>
+              <td class="text-end">{{ m.MAE|rupiah }}</td>
+              <td class="text-end">{{ m.RMSE|rupiah }}</td>
+              <td class="text-end">{{ '%.2f'|format(m.MAPE) }}%</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <form method="post" class="d-flex gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" name="aksi" value="terapkan" class="btn btn-success">Terapkan Kandidat Menjadi Model Aktif</button>
+        <button type="submit" name="aksi" value="batalkan" class="btn btn-outline-danger">Batalkan Kandidat</button>
+      </form>
+    </div>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

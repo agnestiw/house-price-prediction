@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Hasil Prediksi Harga Rumah{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h1 class="h3 fw-bold mb-1">Hasil Prediksi Harga Rumah</h1>
+    <p class="text-muted mb-0">
+      Menggunakan indikator ekonomi tahun <strong>{{ tahun }}</strong> untuk seluruh
+      <strong>{{ hasil.total_kecamatan }} kecamatan</strong> ({{ hasil.total_estimasi }} estimasi harga).
+    </p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('public.detail_hasil_prediksi', token=token) }}" class="btn btn-primary">
+      <i class="bi bi-table me-1"></i>Lihat Detail 31 Kecamatan
+    </a>
+    <a href="{{ url_for('public.cari_rumah') }}" class="btn btn-outline-primary">
+      <i class="bi bi-search me-1"></i>Cari Rumah
+    </a>
+    <a href="{{ url_for('public.index') }}" class="btn btn-outline-secondary">Prediksi Ulang</a>
+  </div>
+</div>
+
+<!-- Ringkasan Input -->
+<div class="card p-3 mb-4">
+  <h2 class="h6 fw-bold text-uppercase text-muted mb-2">Ringkasan Spesifikasi Input</h2>
+  <div class="row g-2 small">
+    <div class="col-6 col-md-3">Luas Tanah: <strong>{{ specs.luas_tanah|int }} m²</strong></div>
+    <div class="col-6 col-md-3">Luas Bangunan: <strong>{{ specs.luas_bangunan|int }} m²</strong></div>
+    <div class="col-6 col-md-3">Kamar Tidur / Mandi: <strong>{{ specs.jumlah_kamar_tidur }} / {{ specs.jumlah_kamar_mandi }}</strong></div>
+    <div class="col-6 col-md-3">Jumlah Lantai: <strong>{{ specs.jumlah_lantai }}</strong></div>
+    <div class="col-6 col-md-3">Sertifikat: <strong>{{ specs.legalitas }}</strong></div>
+    <div class="col-6 col-md-3">Lebar Jalan: <strong>{{ specs.lebar_jalan_depan }}</strong></div>
+    <div class="col-6 col-md-3">Daya Listrik: <strong>{{ specs.daya_listrik ~ ' VA' if specs.daya_listrik else 'Tidak diketahui' }}</strong></div>
+    <div class="col-6 col-md-3">KPR: <strong>{{ specs.kpr }}</strong></div>
+  </div>
+</div>
+
+<!-- Rentang Keseluruhan -->
+<div class="card p-4 mb-4 bg-primary text-white">
+  <div class="row align-items-center">
+    <div class="col-md-8">
+      <div class="small text-white-50 text-uppercase fw-semibold">Rentang Estimasi Keseluruhan (93 Estimasi)</div>
+      <div class="h3 fw-bold mb-0 mt-1">
+        {{ hasil.overall_min|rupiah }} &mdash; {{ hasil.overall_max|rupiah }}
+      </div>
+    </div>
+    <div class="col-md-4 text-md-end mt-2 mt-md-0">
+      <span class="badge bg-light text-primary fs-6">Tahun Data: {{ tahun }}</span>
+    </div>
+  </div>
+</div>
+
+<!-- Rentang per Model -->
+<div class="row g-3">
+  {% for key, m in hasil.per_model.items() %}
+  <div class="col-md-4">
+    <div class="card p-3 h-100 stat-card">
+      <h3 class="h5 fw-bold mb-3">{{ m.label }}</h3>
+      <div class="mb-2">
+        <div class="small text-muted">Estimasi Terendah</div>
+        <div class="fw-bold text-success fs-5">{{ m.min_harga|rupiah }}</div>
+        <div class="small text-muted">Kecamatan: <strong>{{ m.min_kecamatan }}</strong></div>
+      </div>
+      <hr class="my-2">
+      <div>
+        <div class="small text-muted">Estimasi Tertinggi</div>
+        <div class="fw-bold text-danger fs-5">{{ m.max_harga|rupiah }}</div>
+        <div class="small text-muted">Kecamatan: <strong>{{ m.max_kecamatan }}</strong></div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

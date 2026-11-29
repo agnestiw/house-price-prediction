@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Admin — Kelola Pengguna{% endblock %}
+{% block content %}
+<div class="mb-3">
+  <h1 class="h3 fw-bold mb-1">Kelola Pengguna &amp; Verifikasi Agen</h1>
+  <p class="text-muted mb-0">Periksa dokumen identitas agen (hanya dapat diakses admin berwenang) serta daftar penjual terdaftar.</p>
+</div>
+
+{% if db_error %}
+<div class="alert alert-danger">{{ db_error }}</div>
+{% else %}
+<div class="card mb-4">
+  <div class="card-header bg-white fw-bold">Daftar Pengajuan &amp; Akun Agen Properti ({{ agen_list|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Nama &amp; Perusahaan</th>
+          <th>Kontak</th>
+          <th>Dokumen Privat</th>
+          <th>Status</th>
+          <th>Verifikasi Admin</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in agen_list %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ a.nama }}</div>
+            <div class="small text-muted">{{ a.nama_perusahaan }}</div>
+          </td>
+          <td class="small">
+            <div>{{ a.email }}</div>
+            <div>{{ a.no_hp }}</div>
+          </td>
+          <td>
+            <a href="{{ url_for('admin.lihat_dokumen_agen', id_agen=a.id_agen, jenis='ktp') }}" target="_blank" class="btn btn-sm btn-outline-secondary">Lihat KTP</a>
+            <a href="{{ url_for('admin.lihat_dokumen_agen', id_agen=a.id_agen, jenis='lisensi') }}" target="_blank" class="btn btn-sm btn-outline-secondary">Lihat Lisensi</a>
+          </td>
+          <td>
+            <span class="badge bg-{{ 'warning text-dark' if a.status_verifikasi == 'menunggu' else ('success' if a.status_verifikasi == 'disetujui' else 'danger') }}">
+              {{ a.status_verifikasi|upper }}
+            </span>
+            {% if a.catatan_verifikasi %}
+            <div class="small text-muted mt-1">{{ a.catatan_verifikasi }}</div>
+            {% endif %}
+          </td>
+          <td style="min-width: 240px;">
+            <form method="post" class="d-flex flex-column gap-1">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="id_agen" value="{{ a.id_agen }}">
+              <input type="text" name="catatan" class="form-control form-control-sm" placeholder="Catatan (wajib jika ditolak)">
+              <div class="d-flex gap-1">
+                <button type="submit" name="aksi" value="disetujui" class="btn btn-sm btn-success flex-fill">Setujui</button>
+                <button type="submit" name="aksi" value="ditolak" class="btn btn-sm btn-danger flex-fill">Tolak</button>
+              </div>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center py-4 text-muted">Belum ada agen terdaftar.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white fw-bold">Daftar Penjual Perorangan ({{ penjual_list|length }})</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>ID</th>
+          <th>Nama</th>
+          <th>Email</th>
+          <th>No. HP</th>
+          <th>Tanggal Daftar</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in penjual_list %}
+        <tr>
+          <td>{{ p.id_penjual }}</td>
+          <td class="fw-semibold">{{ p.nama }}</td>
+          <td>{{ p.email }}</td>
+          <td>{{ p.no_hp }}</td>
+          <td class="small text-muted">{{ p.created_at }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center py-4 text-muted">Belum ada penjual terdaftar.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

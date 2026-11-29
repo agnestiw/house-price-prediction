@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Cari Rumah di Surabaya{% endblock %}
+{% block content %}
+<div class="mb-3">
+  <h1 class="h3 fw-bold mb-1">Cari Rumah Dijual di Surabaya</h1>
+  <p class="text-muted mb-0">Menampilkan iklan terverifikasi lengkap dengan perbandingan terhadap estimasi harga model.</p>
+</div>
+
+{% if db_error %}
+<div class="alert alert-danger">{{ db_error }}</div>
+{% else %}
+<div class="card p-3 mb-4">
+  <form method="get" class="row g-2">
+    <div class="col-md-4">
+      <input type="text" name="q" class="form-control" value="{{ filters.q }}" placeholder="Cari judul, deskripsi, atau kecamatan...">
+    </div>
+    <div class="col-md-3">
+      <select name="id_kecamatan" class="form-select">
+        <option value="">Semua Kecamatan</option>
+        {% for k in kecamatans %}
+        <option value="{{ k.id_kecamatan }}" {% if filters.id_kecamatan == k.id_kecamatan %}selected{% endif %}>{{ k.nama_kecamatan }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <input type="number" name="harga_min" class="form-control" value="{{ filters.harga_min if filters.harga_min is not none else '' }}" placeholder="Harga Min (Rp)">
+    </div>
+    <div class="col-md-2">
+      <input type="number" name="harga_max" class="form-control" value="{{ filters.harga_max if filters.harga_max is not none else '' }}" placeholder="Harga Maks (Rp)">
+    </div>
+    <div class="col-md-1 d-grid">
+      <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i></button>
+    </div>
+
+    <div class="col-6 col-md-2">
+      <input type="number" name="lt_min" class="form-control form-control-sm" value="{{ filters.lt_min if filters.lt_min is not none else '' }}" placeholder="LT Min (m²)">
+    </div>
+    <div class="col-6 col-md-2">
+      <input type="number" name="lb_min" class="form-control form-control-sm" value="{{ filters.lb_min if filters.lb_min is not none else '' }}" placeholder="LB Min (m²)">
+    </div>
+    <div class="col-6 col-md-2">
+      <input type="number" name="kamar_min" class="form-control form-control-sm" value="{{ filters.kamar_min if filters.kamar_min is not none else '' }}" placeholder="Kamar Tidur Min">
+    </div>
+    <div class="col-6 col-md-2">
+      <select name="legalitas" class="form-select form-select-sm">
+        <option value="">Semua Legalitas</option>
+        {% for opt in sertifikat_choices %}
+        <option value="{{ opt }}" {% if filters.legalitas == opt %}selected{% endif %}>{{ opt }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <select name="kpr" class="form-select form-select-sm">
+        <option value="">Semua KPR</option>
+        {% for opt in kpr_choices %}
+        <option value="{{ opt }}" {% if filters.kpr == opt %}selected{% endif %}>{{ opt }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <select name="status_penjualan" class="form-select form-select-sm">
+        <option value="tersedia" {% if filters.status_penjualan == 'tersedia' %}selected{% endif %}>Tersedia</option>
+        <option value="terjual" {% if filters.status_penjualan == 'terjual' %}selected{% endif %}>Terjual</option>
+        <option value="semua" {% if filters.status_penjualan == 'semua' %}selected{% endif %}>Semua Status</option>
+      </select>
+    </div>
+  </form>
+</div>
+
+<div class="row g-3">
+  {% for item in listings %}
+  <div class="col-md-6 col-lg-4">
+    <div class="card h-100">
+      {% if item.foto_utama %}
+      <img src="{{ url_for('static', filename='uploads/iklan/' ~ item.foto_utama) }}" class="listing-thumb" alt="{{ item.judul }}">
+      {% else %}
+      <div class="listing-thumb-placeholder"><i class="bi bi-image fs-1"></i></div>
+      {% endif %}
+      <div class="card-body d-flex flex-column">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+          <span class="badge bg-{{ 'info text-dark' if item.id_agen else 'secondary' }}">
+            {{ 'Agen Properti' if item.id_agen else 'Penjual' }}
+          </span>
+          <span class="badge bg-{{ 'success' if item.status_penjualan == 'tersedia' else 'dark' }}">
+            {{ item.status_penjualan|upper }}
+          </span>
+        </div>
+        <h2 class="h6 fw-bold mb-1">
+          <a href="{{ url_for('public.detail_iklan', id_iklan=item.id_iklan) }}" class="text-decoration-none text-dark stretched-link">
+            {{ item.judul }}
+          </a>
+        </h2>
+        <div class="text-muted small mb-2">
+          <i class="bi bi-geo-alt"></i> {{ item.nama_kecamatan }}, {{ item.wilayah }}
+        </div>
+        <div class="h5 fw-bold text-primary mb-2">{{ item.harga_iklan|rupiah }}</div>
+        <div class="small text-muted mb-2">
+          LT {{ item.luas_tanah|int }} m² &middot; LB {{ item.luas_bangunan|int }} m² &middot;
+          {{ item.jumlah_kamar_tidur }} KT &middot; {{ item.jumlah_kamar_mandi }} KM &middot; {{ item.legalitas }}
+        </div>
+        <div class="mt-auto pt-2 border-top small">
+          Acuan Model: <strong>{{ item.harga_prediksi|rupiah_singkat }}</strong><br>
+          <span class="text-{{ 'danger' if item.diff.arah == 'di atas' else 'success' }}">
+            {{ '%.1f'|format(item.diff.selisih_persen) }}% {{ item.diff.arah }} acuan
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="col-12">
+    <div class="card p-5 text-center text-muted">
+      Belum ada iklan rumah yang sesuai dengan kriteria pencarian.
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

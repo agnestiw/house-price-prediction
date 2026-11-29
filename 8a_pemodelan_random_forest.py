@@ -3,6 +3,13 @@
 
 Menggunakan GridSearchCV (exhaustive) alih-alih RandomizedSearchCV
 agar seluruh kombinasi parameter dinilai secara menyeluruh.
+
+PERBAIKAN V2:
+- Target log1p(harga) via TransformedTargetRegressor → mengurangi pengaruh
+  skewness harga (6.5) dan memperbaiki prediksi pada rumah bernilai tinggi.
+- Fitur turunan tambahan (rasio_kamar_luas, ntz_x_lb).
+- Ruang hyperparameter lebih luas.
+
 predict() langsung menghasilkan harga dalam Rupiah.
 """
 import os
@@ -215,6 +222,8 @@ FITUR_TURUNAN = [
     "estimasi_nilai_tanah",
     "total_kamar",
     "luas_per_lantai",
+    "rasio_kamar_luas",
+    "ntz_x_lb",
 ]
 
 
@@ -233,11 +242,15 @@ class FeatureEngineer(BaseEstimator, TransformerMixin):
         ntz = X["Nilai Tanah Zona"].astype(float)
         jl = X["jumlah lantai"].astype(float)
 
+        total_kamar = kt + km
+
         X["rasio_lb_lt"] = np.where(lt > 0, lb / lt, np.nan)
         X["luas_total"] = lt + lb
         X["estimasi_nilai_tanah"] = lt * ntz
-        X["total_kamar"] = kt + km
+        X["total_kamar"] = total_kamar
         X["luas_per_lantai"] = np.where(jl > 0, lb / jl, lb)
+        X["rasio_kamar_luas"] = np.where(lb > 0, total_kamar / lb, np.nan)
+        X["ntz_x_lb"] = ntz * lb
         return X
 
 
@@ -247,16 +260,12 @@ def konfigurasi_model():
         n_jobs=1,
     )
 
-    # GridSearchCV akan mencoba SEMUA kombinasi (exhaustive search).
-    # Ruang parameter diatur untuk menekan overfitting:
-    # - max_samples < 1.0 & max_features < 1.0 mengurangi korelasi antar-pohon
-    # - max_depth & min_samples_leaf membatasi kedalaman pohon
     param_grid = {
-        "n_estimators": [300, 500],
-        "max_depth": [16, 20],
-        "min_samples_leaf": [2, 4],
-        "max_features": [0.4, 0.6],
-        "max_samples": [0.75, 0.85],
+        "n_estimators": [300, 500, 700],
+        "max_depth": [14, 18, 22, None],
+        "min_samples_leaf": [1, 2, 4],
+        "max_features": [0.3, 0.5, 0.7],
+        "max_samples": [0.75, 0.85, 0.95],
     }
 
     return estimator, param_grid
@@ -294,29 +303,9 @@ def main():
     print(f"Numerik  : {numeric}")
     print(f"Metode   : GridSearchCV (exhaustive)")
     print(f"Evaluasi : {FOLDS} outer fold")
-    print("Target   : harga langsung dalam Rupiah (tanpa log1p untuk menghindari bias Jensen pada RF)")
+    print("Target   : log1p(harga) → prediksi dalam Rupiah (TransformedTargetRegressor)")
 
     numeric_fe = numeric + FITUR_TURUNAN
-
-    preprocessor_dasar = ColumnTransformer(
-        transformers=[
-            (
-                "num",
-                SimpleImputer(strategy="median", add_indicator=True),
-                numeric,
-            ),
-            (
-                "cat",
-                Pipeline([
-                    ("fill", SimpleImputer(strategy="most_frequent")),
-                    ("encode", OneHotEncoder(
-                        handle_unknown="ignore", sparse_output=False)),
-                ]),
-                categorical,
-            ),
-        ],
-        remainder="drop",
-    )
 
     preprocessor = ColumnTransformer(
         transformers=[
@@ -375,11 +364,15 @@ def main():
     pipeline = Pipeline([
         ("fe", FeatureEngineer()),
         ("pre", clone(preprocessor)),
-        ("model", estimator),
+        ("model", TransformedTargetRegressor(
+            regressor=estimator,
+            func=np.log1p,
+            inverse_func=np.expm1,
+        )),
     ])
 
     parameter_space = {
-        f"model__{key}": values
+        f"model__regressor__{key}": values
         for key, values in param_grid.items()
     }
 
@@ -505,7 +498,7 @@ def main():
     print("\nParameter terbaik:")
 
     for key, value in final_search.best_params_.items():
-        nama_parameter = key.replace("model__", "")
+        nama_parameter = key.replace("model__regressor__", "")
         print(f"  {nama_parameter:<20}: {value}")
 
     print(
@@ -530,7 +523,7 @@ def main():
         "fitur_numerik": numeric,
         "encoding_fitur_baru": {},
         "log_target": False,
-        "target_transform_internal": "none",
+        "target_transform_internal": "log1p/expm1",
         "input": "fitur hasil preprocessing dan encoding sebelum normalisasi",
         "output": "harga dalam Rupiah",
         "parameter_terbaik": final_search.best_params_,

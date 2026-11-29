@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}Prediksi Harga Rumah — Kota Surabaya{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-9">
+    <div class="mb-4">
+      <h1 class="h3 fw-bold mb-1">Prediksi Harga Rumah Kota Surabaya</h1>
+      <p class="text-muted mb-0">
+        Masukkan spesifikasi rumah satu kali untuk membandingkan estimasi harga di seluruh 31 kecamatan Surabaya
+        menggunakan Random Forest, XGBoost, dan LightGBM.
+      </p>
+    </div>
+
+    {% if not model_status.ready %}
+    <div class="alert alert-warning">
+      <strong>Perhatian:</strong> Sebagian artefak model belum tersedia di <code>{{ model_status.model_dir }}</code>.
+      <ul class="mb-0 mt-1 small">
+        {% for k, err in model_status.errors.items() %}
+        <li><strong>{{ k }}:</strong> {{ err }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <div class="card p-4">
+      <form method="post" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Luas Tanah (m²) <span class="text-danger">*</span></label>
+            <input type="number" step="any" min="10" name="luas_tanah"
+                   class="form-control {% if errors.luas_tanah %}is-invalid{% endif %}"
+                   value="{{ form_values.get('luas_tanah', '') }}" placeholder="Contoh: 120" required>
+            {% if errors.luas_tanah %}<div class="invalid-feedback">{{ errors.luas_tanah }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Luas Bangunan (m²) <span class="text-danger">*</span></label>
+            <input type="number" step="any" min="15" name="luas_bangunan"
+                   class="form-control {% if errors.luas_bangunan %}is-invalid{% endif %}"
+                   value="{{ form_values.get('luas_bangunan', '') }}" placeholder="Contoh: 90" required>
+            {% if errors.luas_bangunan %}<div class="invalid-feedback">{{ errors.luas_bangunan }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Kamar Tidur <span class="text-danger">*</span></label>
+            <input type="number" min="1" max="50" name="jumlah_kamar_tidur"
+                   class="form-control {% if errors.jumlah_kamar_tidur %}is-invalid{% endif %}"
+                   value="{{ form_values.get('jumlah_kamar_tidur', '') }}" placeholder="Contoh: 3" required>
+            {% if errors.jumlah_kamar_tidur %}<div class="invalid-feedback">{{ errors.jumlah_kamar_tidur }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Kamar Mandi <span class="text-danger">*</span></label>
+            <input type="number" min="1" max="50" name="jumlah_kamar_mandi"
+                   class="form-control {% if errors.jumlah_kamar_mandi %}is-invalid{% endif %}"
+                   value="{{ form_values.get('jumlah_kamar_mandi', '') }}" placeholder="Contoh: 2" required>
+            {% if errors.jumlah_kamar_mandi %}<div class="invalid-feedback">{{ errors.jumlah_kamar_mandi }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Jumlah Lantai <span class="text-danger">*</span></label>
+            <input type="number" min="1" max="10" name="jumlah_lantai"
+                   class="form-control {% if errors.jumlah_lantai %}is-invalid{% endif %}"
+                   value="{{ form_values.get('jumlah_lantai', '1') }}" required>
+            {% if errors.jumlah_lantai %}<div class="invalid-feedback">{{ errors.jumlah_lantai }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Legalitas / Sertifikat <span class="text-danger">*</span></label>
+            <select name="legalitas" class="form-select {% if errors.legalitas %}is-invalid{% endif %}" required>
+              <option value="">-- Pilih Sertifikat --</option>
+              {% for opt in sertifikat_choices %}
+              <option value="{{ opt }}" {% if form_values.get('legalitas') == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+            {% if errors.legalitas %}<div class="invalid-feedback">{{ errors.legalitas }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Lebar Jalan Depan <span class="text-danger">*</span></label>
+            <select name="lebar_jalan_depan" class="form-select {% if errors.lebar_jalan_depan %}is-invalid{% endif %}" required>
+              <option value="">-- Pilih Lebar Jalan --</option>
+              {% for opt in lebar_jalan_choices %}
+              <option value="{{ opt }}" {% if form_values.get('lebar_jalan_depan') == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+            {% if errors.lebar_jalan_depan %}<div class="invalid-feedback">{{ errors.lebar_jalan_depan }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Daya Listrik (VA)</label>
+            <input type="number" min="450" max="200000" name="daya_listrik"
+                   class="form-control {% if errors.daya_listrik %}is-invalid{% endif %}"
+                   value="{{ form_values.get('daya_listrik', '') }}" placeholder="Contoh: 2200 (opsional)">
+            <div class="form-text">Kosongkan jika belum diketahui (akan diisi median pelatihan).</div>
+            {% if errors.daya_listrik %}<div class="invalid-feedback">{{ errors.daya_listrik }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Ketersediaan KPR <span class="text-danger">*</span></label>
+            <select name="kpr" class="form-select {% if errors.kpr %}is-invalid{% endif %}" required>
+              <option value="">-- Pilih Status KPR --</option>
+              {% for opt in kpr_choices %}
+              <option value="{{ opt }}" {% if form_values.get('kpr') == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+            {% if errors.kpr %}<div class="invalid-feedback">{{ errors.kpr }}</div>{% endif %}
+          </div>
+        </div>
+
+        <div class="mt-4 d-flex justify-content-end">
+          <button type="submit" class="btn btn-primary btn-lg px-4">
+            <i class="bi bi-calculator me-2"></i>Prediksi Harga di 31 Kecamatan
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

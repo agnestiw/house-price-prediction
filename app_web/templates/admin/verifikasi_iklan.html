@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Admin — Verifikasi Iklan{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h1 class="h3 fw-bold mb-1">Verifikasi Iklan Rumah</h1>
+    <p class="text-muted mb-0">
+      Semua iklan baru berstatus <strong>menunggu</strong>. Selisih &gt; {{ threshold_persen|int }}% terhadap acuan model mendapat penanda khusus.
+    </p>
+  </div>
+  <div class="btn-group">
+    {% for st in ['menunggu', 'disetujui', 'ditolak', 'semua'] %}
+    <a href="{{ url_for('admin.verifikasi_iklan', status=st) }}"
+       class="btn btn-sm btn-{{ 'primary' if status_filter == st else 'outline-primary' }}">
+      {{ st|capitalize }}
+    </a>
+    {% endfor %}
+  </div>
+</div>
+
+{% if db_error %}
+<div class="alert alert-danger">{{ db_error }}</div>
+{% else %}
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Iklan &amp; Pemasang</th>
+          <th class="text-end">Harga Iklan</th>
+          <th class="text-end">Harga Acuan</th>
+          <th class="text-end">Komisi</th>
+          <th class="text-end">Selisih</th>
+          <th>Status</th>
+          <th>Aksi Verifikasi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in items %}
+        <tr class="{% if it.diff.flagged %}table-warning{% endif %}">
+          <td>
+            <a href="{{ url_for('public.detail_iklan', id_iklan=it.id_iklan) }}" class="fw-semibold text-decoration-none">{{ it.judul }}</a>
+            <div class="small text-muted">
+              {{ it.nama_kecamatan }} &middot;
+              {% if it.id_agen %}
+                Agen: {{ it.nama_agen }} ({{ it.nama_perusahaan }})
+              {% else %}
+                Penjual: {{ it.nama_penjual }}
+              {% endif %}
+            </div>
+          </td>
+          <td class="text-end fw-semibold">{{ it.harga_iklan|rupiah }}</td>
+          <td class="text-end small">{{ it.harga_prediksi|rupiah }}</td>
+          <td class="text-end">{{ (it.komisi_persen ~ '%') if it.komisi_persen is not none else '-' }}</td>
+          <td class="text-end">
+            <span class="fw-semibold text-{{ 'danger' if it.diff.flagged else 'dark' }}">
+              {{ '%.2f'|format(it.diff.selisih_persen) }}% ({{ it.diff.arah }})
+            </span>
+            {% if it.diff.flagged %}
+            <div><span class="badge bg-danger">Selisih &gt; 50%</span></div>
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge bg-{{ 'warning text-dark' if it.status_verifikasi == 'menunggu' else ('success' if it.status_verifikasi == 'disetujui' else 'danger') }}">
+              {{ it.status_verifikasi|upper }}
+            </span>
+          </td>
+          <td style="min-width: 260px;">
+            <form method="post" class="d-flex flex-column gap-1">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="id_iklan" value="{{ it.id_iklan }}">
+              <input type="text" name="catatan" class="form-control form-control-sm" placeholder="Catatan (wajib jika ditolak)">
+              <div class="d-flex gap-1">
+                <button type="submit" name="aksi" value="disetujui" class="btn btn-sm btn-success flex-fill">Setujui</button>
+                <button type="submit" name="aksi" value="ditolak" class="btn btn-sm btn-danger flex-fill">Tolak</button>
+              </div>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center py-4 text-muted">Tidak ada iklan pada kategori ini.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

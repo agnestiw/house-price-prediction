@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}Admin — Kelola Data Rumah{% endblock %}
+{% block content %}
+<div class="mb-3">
+  <h1 class="h3 fw-bold mb-1">Kelola Data Rumah</h1>
+  <p class="text-muted mb-0">
+    Kelola dataset rumah untuk analisis tren &amp; pembaruan berkala (setiap dua minggu).
+    Pastikan jenis harga konsisten dengan target penelitian (harga penawaran/listing).
+  </p>
+</div>
+
+{% if db_error %}
+<div class="alert alert-danger">{{ db_error }}</div>
+{% else %}
+
+<!-- Impor Iklan Terjual -->
+{% if sold_candidates %}
+<div class="card p-3 mb-4 border-warning">
+  <h2 class="h6 fw-bold mb-2"><i class="bi bi-box-arrow-in-down me-1"></i>Iklan Terjual Belum Masuk Tabel Rumah ({{ sold_candidates|length }})</h2>
+  <p class="small text-muted mb-2">
+    Status terjual saja tidak membuktikan nilai transaksi akhir; periksa kesesuaian harga sebelum atau sesudah mengimpor.
+  </p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="aksi" value="impor_terjual">
+    <div class="table-responsive mb-2">
+      <table class="table table-sm align-middle mb-0">
+        <thead><tr><th>Pilih</th><th>Judul</th><th>Kecamatan</th><th class="text-end">Harga Iklan</th><th>Tgl Terjual</th></tr></thead>
+        <tbody>
+          {% for sc in sold_candidates %}
+          <tr>
+            <td><input type="checkbox" name="id_iklan" value="{{ sc.id_iklan }}" checked></td>
+            <td>{{ sc.judul }}</td>
+            <td>{{ sc.nama_kecamatan }}</td>
+            <td class="text-end">{{ sc.harga_iklan|rupiah }}</td>
+            <td class="small">{{ sc.tanggal_terjual or sc.tanggal_iklan }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <button type="submit" class="btn btn-warning btn-sm fw-semibold">Impor Iklan Terpilih ke Tabel Rumah</button>
+  </form>
+</div>
+{% endif %}
+
+<!-- Tambah Data Rumah -->
+<div class="card p-3 mb-4">
+  <button class="btn btn-outline-primary btn-sm align-self-start" type="button" data-bs-toggle="collapse" data-bs-target="#formTambahRumah">
+    <i class="bi bi-plus-lg me-1"></i>Tambah Data Rumah Manual (Pembaruan 2 Mingguan)
+  </button>
+  <div class="collapse mt-3" id="formTambahRumah">
+    <form method="post" class="row g-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="aksi" value="tambah">
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Kecamatan</label>
+        <select name="id_kecamatan" class="form-select form-select-sm" required>
+          {% for k in kecamatans %}
+          <option value="{{ k.id_kecamatan }}">{{ k.nama_kecamatan }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Harga Rumah (Rp)</label>
+        <input type="number" step="any" min="1" name="harga_rumah" class="form-control form-control-sm" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Tahun</label>
+        <input type="number" min="2020" max="2035" name="tahun" class="form-control form-control-sm" value="2026" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Luas Tanah (m²)</label>
+        <input type="number" step="any" min="10" name="luas_tanah" class="form-control form-control-sm" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Luas Bangunan (m²)</label>
+        <input type="number" step="any" min="15" name="luas_bangunan" class="form-control form-control-sm" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">K. Tidur</label>
+        <input type="number" min="1" name="jumlah_kamar_tidur" class="form-control form-control-sm" value="3" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">K. Mandi</label>
+        <input type="number" min="1" name="jumlah_kamar_mandi" class="form-control form-control-sm" value="2" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Lantai</label>
+        <input type="number" min="1" name="jumlah_lantai" class="form-control form-control-sm" value="1" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Legalitas</label>
+        <select name="legalitas" class="form-select form-select-sm" required>
+          {% for opt in sertifikat_choices %}<option value="{{ opt }}">{{ opt }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Lebar Jalan</label>
+        <select name="lebar_jalan_depan" class="form-select form-select-sm" required>
+          {% for opt in lebar_jalan_choices %}<option value="{{ opt }}">{{ opt }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">KPR</label>
+        <select name="kpr" class="form-select form-select-sm" required>
+          {% for opt in kpr_choices %}<option value="{{ opt }}">{{ opt }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Listrik (VA)</label>
+        <input type="number" min="450" name="daya_listrik" class="form-control form-control-sm" placeholder="Opsional">
+      </div>
+      <div class="col-md-10 d-flex align-items-end justify-content-end">
+        <button type="submit" class="btn btn-primary btn-sm">Simpan Data Rumah</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Filter & Tabel Data Rumah -->
+<div class="card p-3 mb-3">
+  <form method="get" class="row g-2 align-items-center">
+    <div class="col-md-5">
+      <input type="text" name="q" class="form-control form-control-sm" value="{{ q }}" placeholder="Cari kecamatan atau tahun...">
+    </div>
+    <div class="col-md-3">
+      <select name="sumber" class="form-select form-select-sm">
+        <option value="semua" {% if sumber == 'semua' %}selected{% endif %}>Semua Sumber ({{ total_rows }})</option>
+        <option value="dataset" {% if sumber == 'dataset' %}selected{% endif %}>Dataset Awal</option>
+        <option value="admin" {% if sumber == 'admin' %}selected{% endif %}>Input Admin</option>
+        <option value="iklan" {% if sumber == 'iklan' %}selected{% endif %}>Impor Iklan Terjual</option>
+      </select>
+    </div>
+    <div class="col-auto">
+      <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>ID</th>
+          <th>Kecamatan</th>
+          <th>Tahun</th>
+          <th class="text-end">Harga</th>
+          <th class="text-end">LT / LB</th>
+          <th>Legalitas</th>
+          <th>Sumber</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rumah_list %}
+        <tr>
+          <td>{{ r.id_rumah }}</td>
+          <td>{{ r.nama_kecamatan }}</td>
+          <td>{{ r.tahun }}</td>
+          <td class="text-end fw-semibold">{{ r.harga_rumah|rupiah }}</td>
+          <td class="text-end small">{{ r.luas_tanah|int }} / {{ r.luas_bangunan|int }} m²</td>
+          <td>{{ r.legalitas }}</td>
+          <td class="small">
+            {% if r.id_iklan %}
+              <span class="badge bg-info text-dark">Iklan #{{ r.id_iklan }}</span>
+            {% elif r.id_admin %}
+              <span class="badge bg-primary">Admin</span>
+            {% else %}
+              <span class="badge bg-secondary">Dataset Awal</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="post" class="d-inline" onsubmit="return confirm('Hapus baris data rumah ini?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="aksi" value="hapus">
+              <input type="hidden" name="id_rumah" value="{{ r.id_rumah }}">
+              <button type="submit" class="btn btn-sm btn-outline-danger py-0">Hapus</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center py-4 text-muted">Tidak ada data rumah.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if total_rows > per_page %}
+<div class="d-flex justify-content-between align-items-center mt-3 small">
+  <span>Halaman {{ page }} (total {{ total_rows }} baris)</span>
+  <div class="btn-group">
+    {% if page > 1 %}
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin.kelola_rumah', q=q, sumber=sumber, page=page-1) }}">Sebelumnya</a>
+    {% endif %}
+    {% if page * per_page < total_rows %}
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin.kelola_rumah', q=q, sumber=sumber, page=page+1) }}">Berikutnya</a>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}Pasang Iklan Rumah{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-9">
+    <div class="mb-3">
+      <h1 class="h3 fw-bold mb-1">Pasang Iklan Rumah</h1>
+      <p class="text-muted mb-0">
+        Gunakan tombol <strong>Hitung Rekomendasi Harga</strong> untuk melihat estimasi acuan model ({{ ref_model|upper }}) sebelum menyimpan.
+        Harga acuan akan dihitung ulang di server saat iklan disimpan.
+      </p>
+    </div>
+
+    {% if db_error %}
+    <div class="alert alert-danger">{{ db_error }}</div>
+    {% endif %}
+
+    {% if eval_metrics %}
+    <div class="alert alert-info small">
+      <strong>Evaluasi Model Acuan ({{ eval_metrics.Model }} — Data Testing):</strong>
+      R² = {{ '%.4f'|format(eval_metrics.R2) }} |
+      MAE = {{ eval_metrics.MAE|rupiah }} |
+      RMSE = {{ eval_metrics.RMSE|rupiah }} |
+      MAPE = {{ '%.2f'|format(eval_metrics.MAPE) }}%
+    </div>
+    {% endif %}
+
+    <div class="card p-4">
+      <form method="post" enctype="multipart/form-data" id="formIklan">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="row g-3">
+          <div class="col-12">
+            <label class="form-label fw-semibold">Judul Iklan <span class="text-danger">*</span></label>
+            <input type="text" name="judul" class="form-control {% if errors.judul %}is-invalid{% endif %}"
+                   value="{{ form_values.get('judul', '') }}" placeholder="Contoh: Rumah Minimalis 2 Lantai di Gubeng" required>
+            {% if errors.judul %}<div class="invalid-feedback">{{ errors.judul }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Kecamatan <span class="text-danger">*</span></label>
+            <select name="id_kecamatan" class="form-select {% if errors.id_kecamatan %}is-invalid{% endif %}" required>
+              <option value="">-- Pilih Kecamatan --</option>
+              {% for k in kecamatans %}
+              <option value="{{ k.id_kecamatan }}" {% if form_values.get('id_kecamatan') == k.id_kecamatan|string %}selected{% endif %}>
+                {{ k.nama_kecamatan }} ({{ k.wilayah }})
+              </option>
+              {% endfor %}
+            </select>
+            {% if errors.id_kecamatan %}<div class="invalid-feedback">{{ errors.id_kecamatan }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Legalitas / Sertifikat <span class="text-danger">*</span></label>
+            <select name="legalitas" class="form-select {% if errors.legalitas %}is-invalid{% endif %}" required>
+              <option value="">-- Pilih Sertifikat --</option>
+              {% for opt in sertifikat_choices %}
+              <option value="{{ opt }}" {% if form_values.get('legalitas') == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+            {% if errors.legalitas %}<div class="invalid-feedback">{{ errors.legalitas }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-3">
+            <label class="form-label fw-semibold">Luas Tanah (m²) *</label>
+            <input type="number" step="any" min="10" name="luas_tanah" class="form-control {% if errors.luas_tanah %}is-invalid{% endif %}"
+                   value="{{ form_values.get('luas_tanah', '') }}" required>
+            {% if errors.luas_tanah %}<div class="invalid-feedback">{{ errors.luas_tanah }}</div>{% endif %}
+          </div>
+          <div class="col-md-3">
+            <label class="form-label fw-semibold">Luas Bangunan (m²) *</label>
+            <input type="number" step="any" min="15" name="luas_bangunan" class="form-control {% if errors.luas_bangunan %}is-invalid{% endif %}"
+                   value="{{ form_values.get('luas_bangunan', '') }}" required>
+            {% if errors.luas_bangunan %}<div class="invalid-feedback">{{ errors.luas_bangunan }}</div>{% endif %}
+          </div>
+          <div class="col-md-2">
+            <label class="form-label fw-semibold">K. Tidur *</label>
+            <input type="number" min="1" name="jumlah_kamar_tidur" class="form-control {% if errors.jumlah_kamar_tidur %}is-invalid{% endif %}"
+                   value="{{ form_values.get('jumlah_kamar_tidur', '') }}" required>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label fw-semibold">K. Mandi *</label>
+            <input type="number" min="1" name="jumlah_kamar_mandi" class="form-control {% if errors.jumlah_kamar_mandi %}is-invalid{% endif %}"
+                   value="{{ form_values.get('jumlah_kamar_mandi', '') }}" required>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label fw-semibold">Lantai *</label>
+            <input type="number" min="1" max="10" name="jumlah_lantai" class="form-control {% if errors.jumlah_lantai %}is-invalid{% endif %}"
+                   value="{{ form_values.get('jumlah_lantai', '1') }}" required>
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Lebar Jalan Depan *</label>
+            <select name="lebar_jalan_depan" class="form-select {% if errors.lebar_jalan_depan %}is-invalid{% endif %}" required>
+              <option value="">-- Pilih --</option>
+              {% for opt in lebar_jalan_choices %}
+              <option value="{{ opt }}" {% if form_values.get('lebar_jalan_depan') == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Daya Listrik (VA)</label>
+            <input type="number" min="450" name="daya_listrik" class="form-control" value="{{ form_values.get('daya_listrik', '') }}" placeholder="Opsional">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">KPR *</label>
+            <select name="kpr" class="form-select {% if errors.kpr %}is-invalid{% endif %}" required>
+              <option value="">-- Pilih --</option>
+              {% for opt in kpr_choices %}
+              <option value="{{ opt }}" {% if form_values.get('kpr') == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="col-12">
+            <label class="form-label fw-semibold">Deskripsi Rumah *</label>
+            <textarea name="deskripsi" rows="3" class="form-control {% if errors.deskripsi %}is-invalid{% endif %}" required>{{ form_values.get('deskripsi', '') }}</textarea>
+            {% if errors.deskripsi %}<div class="invalid-feedback">{{ errors.deskripsi }}</div>{% endif %}
+          </div>
+
+          <!-- Rekomendasi Harga -->
+          <div class="col-12">
+            <div class="p-3 bg-light rounded border">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                  <div class="fw-semibold">Rekomendasi Harga Model</div>
+                  <div id="hasilRekomendasi" class="small text-muted">Isi kecamatan dan spesifikasi, lalu klik tombol di samping.</div>
+                </div>
+                <button type="button" class="btn btn-outline-primary btn-sm" onclick="hitungRekomendasi()">
+                  <i class="bi bi-cpu me-1"></i>Hitung Rekomendasi Harga
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Harga Iklan (Rp) *</label>
+            <input type="number" step="any" min="1" name="harga_iklan" class="form-control {% if errors.harga_iklan %}is-invalid{% endif %}"
+                   value="{{ form_values.get('harga_iklan', '') }}" placeholder="Contoh: 2500000000" required>
+            {% if errors.harga_iklan %}<div class="invalid-feedback">{{ errors.harga_iklan }}</div>{% endif %}
+          </div>
+
+          {% if user.role == 'agen' %}
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Komisi Agen (2,00% – 5,00%) *</label>
+            <input type="number" step="0.01" min="2" max="5" name="komisi_persen"
+                   class="form-control {% if errors.komisi_persen %}is-invalid{% endif %}"
+                   value="{{ form_values.get('komisi_persen', '2.50') }}" required>
+            {% if errors.komisi_persen %}<div class="invalid-feedback">{{ errors.komisi_persen }}</div>{% endif %}
+          </div>
+          {% endif %}
+
+          <div class="col-12">
+            <label class="form-label fw-semibold">Foto Rumah (bisa lebih dari satu, JPG/PNG/WEBP)</label>
+            <input type="file" name="foto" class="form-control" multiple accept=".jpg,.jpeg,.png,.webp">
+          </div>
+        </div>
+
+        <div class="mt-4 d-flex justify-content-end gap-2">
+          <a href="{{ url_for('seller.kelola_iklan') }}" class="btn btn-outline-secondary">Batal</a>
+          <button type="submit" class="btn btn-primary px-4">Simpan &amp; Ajukan Verifikasi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function hitungRekomendasi() {
+  const form = document.getElementById('formIklan');
+  const box = document.getElementById('hasilRekomendasi');
+  box.innerHTML = 'Menghitung...';
+  const fd = new FormData(form);
+  try {
+    const res = await fetch("{{ url_for('seller.api_rekomendasi_harga') }}", { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!data.ok) {
+      box.innerHTML = `<span class="text-danger">${data.error}</span>`;
+      return;
+    }
+    let teks = `Estimasi acuan (${data.kecamatan}, data ${data.tahun}): <strong class="text-primary fs-6">${data.harga_prediksi_fmt}</strong>`;
+    if (data.diff) {
+      teks += `<br>Harga iklan Anda <strong>${data.diff.selisih_persen.toFixed(2)}% ${data.diff.arah}</strong> acuan.`;
+      if (data.diff.flagged) {
+        teks += ` <span class="badge bg-warning text-dark">Selisih &gt; 50% (ditandai pada antrean admin)</span>`;
+      }
+    }
+    box.innerHTML = teks;
+  } catch (e) {
+    box.innerHTML = `<span class="text-danger">Gagal menghubungi server.</span>`;
+  }
+}
+</script>
+{% endblock %}

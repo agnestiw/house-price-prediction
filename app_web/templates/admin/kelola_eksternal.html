@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Admin — Kelola Data Eksternal{% endblock %}
+{% block content %}
+<div class="mb-3">
+  <h1 class="h3 fw-bold mb-1">Kelola Data Eksternal Kecamatan</h1>
+  <p class="text-muted mb-0">
+    Indikator ekonomi tahunan untuk 31 kecamatan Surabaya. Prediksi publik otomatis menggunakan tahun terbaru yang lengkap untuk seluruh 31 kecamatan.
+  </p>
+</div>
+
+{% if db_error %}
+<div class="alert alert-danger">{{ db_error }}</div>
+{% else %}
+
+<!-- Cakupan per Tahun -->
+<div class="row g-3 mb-4">
+  {% for cov in coverage %}
+  <div class="col-6 col-md-3">
+    <a href="{{ url_for('admin.kelola_eksternal', tahun=cov.tahun) }}" class="text-decoration-none">
+      <div class="card p-3 stat-card {{ 'success' if cov.jumlah_kecamatan >= 31 else 'warning' }}">
+        <div class="small text-muted">Tahun {{ cov.tahun }}</div>
+        <div class="h5 fw-bold mb-0 text-dark">{{ cov.jumlah_kecamatan }} / 31 Kecamatan</div>
+        <div class="small {{ 'text-success' if cov.jumlah_kecamatan >= 31 else 'text-warning' }}">
+          {{ 'Lengkap' if cov.jumlah_kecamatan >= 31 else 'Belum Lengkap' }}
+        </div>
+      </div>
+    </a>
+  </div>
+  {% endfor %}
+</div>
+
+{% if missing_kecamatans %}
+<div class="alert alert-warning small">
+  <strong>Kecamatan belum terisi pada Tahun {{ tahun_filter }} ({{ missing_kecamatans|length }}):</strong>
+  {{ missing_kecamatans|map(attribute='nama_kecamatan')|join(', ') }}
+</div>
+{% endif %}
+
+<!-- Form Tambah / Perbarui Indikator -->
+<div class="card p-3 mb-4">
+  <h2 class="h6 fw-bold mb-3">Tambah / Perbarui Indikator Kecamatan</h2>
+  <form method="post" class="row g-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Kecamatan</label>
+      <select name="id_kecamatan" class="form-select form-select-sm" required>
+        {% for k in kecamatans %}
+        <option value="{{ k.id_kecamatan }}">{{ k.nama_kecamatan }} ({{ k.wilayah }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-1">
+      <label class="form-label small fw-semibold">Tahun</label>
+      <input type="number" name="tahun" class="form-control form-control-sm" value="{{ tahun_filter }}" required>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Jml Penduduk</label>
+      <input type="number" name="jumlah_penduduk" class="form-control form-control-sm" required>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">UMK (Rp)</label>
+      <input type="number" step="0.01" name="umk" class="form-control form-control-sm" required>
+    </div>
+    <div class="col-md-1">
+      <label class="form-label small fw-semibold">Inflasi (%)</label>
+      <input type="number" step="0.001" name="inflasi" class="form-control form-control-sm" required>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Nilai Tanah Zona</label>
+      <input type="number" step="0.01" name="nilai_tanah_zona" class="form-control form-control-sm" required>
+    </div>
+    <div class="col-md-1 d-flex align-items-end">
+      <button type="submit" class="btn btn-primary btn-sm w-100">Simpan</button>
+    </div>
+  </form>
+</div>
+
+<!-- Tabel Data Eksternal Tahun Terpilih -->
+<div class="card">
+  <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+    <span>Indikator Ekonomi Tahun {{ tahun_filter }} ({{ rows|length }} Kecamatan)</span>
+    <form method="get" class="d-flex gap-2">
+      <input type="number" name="tahun" class="form-control form-control-sm" style="width: 100px;" value="{{ tahun_filter }}">
+      <button type="submit" class="btn btn-sm btn-outline-primary">Lihat</button>
+    </form>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Kecamatan</th>
+          <th>Wilayah</th>
+          <th class="text-end">Jumlah Penduduk</th>
+          <th class="text-end">UMK</th>
+          <th class="text-end">Inflasi y-o-y</th>
+          <th class="text-end">Nilai Tanah Zona</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td class="fw-semibold">{{ r.nama_kecamatan }}</td>
+          <td>{{ r.wilayah }}</td>
+          <td class="text-end">{{ "{:,}".format(r.jumlah_penduduk)|replace(",", ".") }}</td>
+          <td class="text-end">{{ r.umk|rupiah }}</td>
+          <td class="text-end">{{ r.inflasi }}%</td>
+          <td class="text-end">{{ r.nilai_tanah_zona|rupiah }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center py-4 text-muted">Belum ada data indikator untuk tahun {{ tahun_filter }}.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Edit Iklan #{{ iklan.id_iklan }}{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-9">
+    <h1 class="h3 fw-bold mb-1">Edit Iklan #{{ iklan.id_iklan }}</h1>
+    <p class="text-muted small mb-3">
+      Perubahan pada harga atau spesifikasi akan menghitung ulang harga acuan model dan mengembalikan iklan ke antrean verifikasi admin.
+    </p>
+
+    <div class="card p-4">
+      <form method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="row g-3">
+          <div class="col-12">
+            <label class="form-label fw-semibold">Judul Iklan *</label>
+            <input type="text" name="judul" class="form-control" value="{{ iklan.judul }}" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Kecamatan *</label>
+            <select name="id_kecamatan" class="form-select" required>
+              {% for k in kecamatans %}
+              <option value="{{ k.id_kecamatan }}" {% if iklan.id_kecamatan == k.id_kecamatan %}selected{% endif %}>
+                {{ k.nama_kecamatan }} ({{ k.wilayah }})
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Legalitas *</label>
+            <select name="legalitas" class="form-select" required>
+              {% for opt in sertifikat_choices %}
+              <option value="{{ opt }}" {% if iklan.legalitas == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="col-md-3">
+            <label class="form-label fw-semibold">Luas Tanah (m²) *</label>
+            <input type="number" step="any" min="10" name="luas_tanah" class="form-control" value="{{ iklan.luas_tanah }}" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label fw-semibold">Luas Bangunan (m²) *</label>
+            <input type="number" step="any" min="15" name="luas_bangunan" class="form-control" value="{{ iklan.luas_bangunan }}" required>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label fw-semibold">K. Tidur *</label>
+            <input type="number" min="1" name="jumlah_kamar_tidur" class="form-control" value="{{ iklan.jumlah_kamar_tidur }}" required>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label fw-semibold">K. Mandi *</label>
+            <input type="number" min="1" name="jumlah_kamar_mandi" class="form-control" value="{{ iklan.jumlah_kamar_mandi }}" required>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label fw-semibold">Lantai *</label>
+            <input type="number" min="1" max="10" name="jumlah_lantai" class="form-control" value="{{ iklan.jumlah_lantai }}" required>
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Lebar Jalan *</label>
+            <select name="lebar_jalan_depan" class="form-select" required>
+              {% for opt in lebar_jalan_choices %}
+              <option value="{{ opt }}" {% if iklan.lebar_jalan_depan == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Daya Listrik (VA)</label>
+            <input type="number" min="450" name="daya_listrik" class="form-control" value="{{ iklan.daya_listrik if iklan.daya_listrik is not none else '' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">KPR *</label>
+            <select name="kpr" class="form-select" required>
+              {% for opt in kpr_choices %}
+              <option value="{{ opt }}" {% if iklan.kpr == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="col-12">
+            <label class="form-label fw-semibold">Deskripsi *</label>
+            <textarea name="deskripsi" rows="3" class="form-control" required>{{ iklan.deskripsi }}</textarea>
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Harga Iklan (Rp) *</label>
+            <input type="number" step="any" min="1" name="harga_iklan" class="form-control" value="{{ iklan.harga_iklan|int }}" required>
+          </div>
+          {% if user.role == 'agen' %}
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Komisi Agen (2,00% – 5,00%) *</label>
+            <input type="number" step="0.01" min="2" max="5" name="komisi_persen" class="form-control" value="{{ iklan.komisi_persen }}" required>
+          </div>
+          {% endif %}
+
+          <div class="col-12">
+            <label class="form-label fw-semibold">Tambah Foto Baru (Opsional)</label>
+            <input type="file" name="foto" class="form-control" multiple accept=".jpg,.jpeg,.png,.webp">
+            {% if fotos %}
+            <div class="d-flex flex-wrap gap-2 mt-2">
+              {% for f in fotos %}
+              <img src="{{ url_for('static', filename='uploads/iklan/' ~ f.path_foto) }}" style="height: 60px; width: 80px; object-fit: cover;" class="rounded border">
+              {% endfor %}
+            </div>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="mt-4 d-flex justify-content-end gap-2">
+          <a href="{{ url_for('seller.kelola_iklan') }}" class="btn btn-outline-secondary">Batal</a>
+          <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

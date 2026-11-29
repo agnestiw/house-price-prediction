@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}{{ iklan.judul }}{% endblock %}
+{% block content %}
+<div class="mb-3">
+  <a href="{{ url_for('public.cari_rumah') }}" class="text-decoration-none small">
+    <i class="bi bi-arrow-left"></i> Kembali ke Cari Rumah
+  </a>
+</div>
+
+{% if not is_approved %}
+<div class="alert alert-warning">
+  Iklan ini berstatus <strong>{{ iklan.status_verifikasi }}</strong> dan hanya terlihat oleh pemilik iklan atau admin.
+</div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card overflow-hidden mb-3">
+      {% if fotos %}
+      <div id="galeriIklan" class="carousel slide" data-bs-ride="carousel">
+        <div class="carousel-inner">
+          {% for f in fotos %}
+          <div class="carousel-item {% if loop.first %}active{% endif %}">
+            <img src="{{ url_for('static', filename='uploads/iklan/' ~ f) }}" class="d-block w-100" style="max-height: 420px; object-fit: cover;" alt="Foto {{ loop.index }}">
+          </div>
+          {% endfor %}
+        </div>
+        {% if fotos|length > 1 %}
+        <button class="carousel-control-prev" type="button" data-bs-target="#galeriIklan" data-bs-slide="prev">
+          <span class="carousel-control-prev-icon"></span>
+        </button>
+        <button class="carousel-control-next" type="button" data-bs-target="#galeriIklan" data-bs-slide="next">
+          <span class="carousel-control-next-icon"></span>
+        </button>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="p-5 text-center text-muted bg-light">
+        <i class="bi bi-image display-4"></i>
+        <p class="mb-0 mt-2">Tidak ada foto terlampir</p>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="card p-4">
+      <h2 class="h5 fw-bold mb-3">Deskripsi Properti</h2>
+      <p class="mb-0" style="white-space: pre-line;">{{ iklan.deskripsi }}</p>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card p-4 mb-3">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="badge bg-{{ 'success' if iklan.status_penjualan == 'tersedia' else 'dark' }}">
+          {{ iklan.status_penjualan|upper }}
+        </span>
+        <span class="small text-muted">{{ iklan.nama_kecamatan }}, {{ iklan.wilayah }}</span>
+      </div>
+      <h1 class="h4 fw-bold mb-2">{{ iklan.judul }}</h1>
+      <div class="h3 fw-bold text-primary mb-3">{{ iklan.harga_iklan|rupiah }}</div>
+
+      <div class="p-3 rounded bg-light mb-3 small">
+        <div class="fw-semibold mb-1">Perbandingan terhadap Prediksi Model (LightGBM)</div>
+        <div>Harga Acuan Model: <strong>{{ iklan.harga_prediksi|rupiah }}</strong></div>
+        <div>
+          Selisih:
+          <strong class="text-{{ 'danger' if diff.arah == 'di atas' else 'success' }}">
+            {{ '%.2f'|format(diff.selisih_persen) }}% {{ diff.arah }} acuan
+          </strong>
+        </div>
+      </div>
+
+      <h3 class="h6 fw-bold mb-2">Spesifikasi Lengkap</h3>
+      <table class="table table-sm mb-3 small">
+        <tr><td class="text-muted">Luas Tanah</td><td class="fw-semibold text-end">{{ iklan.luas_tanah|int }} m²</td></tr>
+        <tr><td class="text-muted">Luas Bangunan</td><td class="fw-semibold text-end">{{ iklan.luas_bangunan|int }} m²</td></tr>
+        <tr><td class="text-muted">Kamar Tidur</td><td class="fw-semibold text-end">{{ iklan.jumlah_kamar_tidur }}</td></tr>
+        <tr><td class="text-muted">Kamar Mandi</td><td class="fw-semibold text-end">{{ iklan.jumlah_kamar_mandi }}</td></tr>
+        <tr><td class="text-muted">Jumlah Lantai</td><td class="fw-semibold text-end">{{ iklan.jumlah_lantai }}</td></tr>
+        <tr><td class="text-muted">Lebar Jalan Depan</td><td class="fw-semibold text-end">{{ iklan.lebar_jalan_depan }}</td></tr>
+        <tr><td class="text-muted">Legalitas</td><td class="fw-semibold text-end">{{ iklan.legalitas }}</td></tr>
+        <tr><td class="text-muted">Daya Listrik</td><td class="fw-semibold text-end">{{ iklan.daya_listrik ~ ' VA' if iklan.daya_listrik else 'Tidak diketahui' }}</td></tr>
+        <tr><td class="text-muted">KPR</td><td class="fw-semibold text-end">{{ iklan.kpr }}</td></tr>
+      </table>
+
+      <div class="border-top pt-3">
+        <div class="small text-muted">{{ jenis_pemasang }}</div>
+        <div class="fw-bold mb-1">{{ pemasang_nama }}</div>
+        <div class="small text-muted mb-3">No. HP / WhatsApp: <strong>{{ no_hp }}</strong></div>
+        <a href="{{ wa_link }}" target="_blank" rel="noopener" class="btn btn-success w-100">
+          <i class="bi bi-whatsapp me-2"></i>Hubungi via WhatsApp
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

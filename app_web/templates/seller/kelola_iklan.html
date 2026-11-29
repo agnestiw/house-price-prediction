@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Kelola Iklan Saya{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h1 class="h3 fw-bold mb-1">Kelola Iklan Saya</h1>
+    <p class="text-muted mb-0">Pantau status verifikasi, catatan admin, riwayat perubahan, dan status penjualan iklan Anda.</p>
+  </div>
+  <a href="{{ url_for('seller.pasang_iklan') }}" class="btn btn-primary">
+    <i class="bi bi-plus-circle me-1"></i>Pasang Iklan Baru
+  </a>
+</div>
+
+{% if db_error %}
+<div class="alert alert-danger">{{ db_error }}</div>
+{% else %}
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-2"><div class="card p-3 stat-card"><div class="small text-muted">Total</div><div class="h4 fw-bold mb-0">{{ counts.total }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card p-3 stat-card warning"><div class="small text-muted">Menunggu</div><div class="h4 fw-bold mb-0">{{ counts.menunggu }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card p-3 stat-card success"><div class="small text-muted">Disetujui</div><div class="h4 fw-bold mb-0">{{ counts.disetujui }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card p-3 stat-card danger"><div class="small text-muted">Ditolak</div><div class="h4 fw-bold mb-0">{{ counts.ditolak }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card p-3 stat-card"><div class="small text-muted">Terjual</div><div class="h4 fw-bold mb-0">{{ counts.terjual }}</div></div></div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Judul &amp; Lokasi</th>
+          <th class="text-end">Harga Iklan</th>
+          <th class="text-end">Acuan Model</th>
+          <th>Verifikasi</th>
+          <th>Penjualan</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in listings %}
+        <tr>
+          <td>
+            <a href="{{ url_for('public.detail_iklan', id_iklan=item.id_iklan) }}" class="fw-semibold text-decoration-none">{{ item.judul }}</a>
+            <div class="small text-muted">{{ item.nama_kecamatan }} &middot; {{ item.tanggal_iklan.strftime('%d/%m/%Y') if item.tanggal_iklan else '' }}</div>
+            {% if item.status_verifikasi == 'ditolak' and item.catatan_penolakan %}
+            <div class="small text-danger mt-1"><strong>Catatan Penolakan:</strong> {{ item.catatan_penolakan }}</div>
+            {% endif %}
+          </td>
+          <td class="text-end fw-semibold">{{ item.harga_iklan|rupiah }}</td>
+          <td class="text-end small">{{ item.harga_prediksi|rupiah }}</td>
+          <td>
+            <span class="badge bg-{{ 'warning text-dark' if item.status_verifikasi == 'menunggu' else ('success' if item.status_verifikasi == 'disetujui' else 'danger') }}">
+              {{ item.status_verifikasi|upper }}
+            </span>
+          </td>
+          <td>
+            <span class="badge bg-{{ 'primary' if item.status_penjualan == 'tersedia' else 'dark' }}">
+              {{ item.status_penjualan|upper }}
+            </span>
+          </td>
+          <td>
+            <div class="d-flex flex-wrap gap-1">
+              <a href="{{ url_for('seller.edit_iklan', id_iklan=item.id_iklan) }}" class="btn btn-sm btn-outline-primary">Edit</a>
+              {% if item.status_penjualan == 'tersedia' %}
+              <form method="post" action="{{ url_for('seller.tandai_terjual', id_iklan=item.id_iklan) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-outline-success">Terjual</button>
+              </form>
+              {% endif %}
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#riwayat-{{ item.id_iklan }}">Riwayat</button>
+              <form method="post" action="{{ url_for('seller.hapus_iklan', id_iklan=item.id_iklan) }}" class="d-inline" onsubmit="return confirm('Hapus iklan ini?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger">Hapus</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        <tr class="collapse bg-light" id="riwayat-{{ item.id_iklan }}">
+          <td colspan="6" class="small">
+            <strong>Riwayat Iklan:</strong>
+            <ul class="mb-0 mt-1">
+              {% for h in histories.get(item.id_iklan, []) %}
+              <li>{{ h.tanggal }} — <strong>{{ h.aktivitas }}</strong> ({{ h.status }}): {{ h.keterangan }}</li>
+              {% else %}
+              <li class="text-muted">Belum ada riwayat.</li>
+              {% endfor %}
+            </ul>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center py-4 text-muted">Anda belum memiliki iklan.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

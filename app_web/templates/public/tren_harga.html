@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Tren Harga Rumah Surabaya{% endblock %}
+{% block content %}
+<div class="mb-3">
+  <h1 class="h3 fw-bold mb-1">Tren Median Harga Rumah Kota Surabaya</h1>
+  <p class="text-muted mb-0">
+    Sumber data: harga rumah pada tabel <code>rumah</code> (data listing observasi penelitian &amp; pembaruan admin).
+    Tahun tanpa observasi ditampilkan sebagai <em>Data belum tersedia</em>.
+  </p>
+</div>
+
+{% if db_error %}
+<div class="alert alert-danger">{{ db_error }}</div>
+{% else %}
+<div class="card p-3 mb-4">
+  <form method="get" class="row g-2 align-items-end">
+    <div class="col-md-5">
+      <label class="form-label fw-semibold">Filter Kecamatan</label>
+      <select name="id_kecamatan" class="form-select">
+        <option value="">-- Seluruh Kota Surabaya --</option>
+        {% for k in kecamatans %}
+        <option value="{{ k.id_kecamatan }}" {% if selected_kec_id == k.id_kecamatan %}selected{% endif %}>
+          {{ k.nama_kecamatan }} ({{ k.wilayah }})
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-auto">
+      <button type="submit" class="btn btn-primary">Tampilkan Tren</button>
+    </div>
+  </form>
+</div>
+
+<div class="row g-3 mb-4">
+  {% for sy in summary_years %}
+  <div class="col-md-4">
+    <div class="card p-3 stat-card">
+      <div class="small text-muted">Median Surabaya Tahun {{ sy.tahun }}</div>
+      {% if sy.median is not none %}
+        <div class="h4 fw-bold mb-0">{{ sy.median|rupiah }}</div>
+        <div class="small text-muted">{{ sy.jumlah }} data rumah</div>
+      {% else %}
+        <div class="h5 text-muted mb-0">Data belum tersedia</div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card p-4 mb-4">
+  <h2 class="h5 fw-bold mb-3">Grafik Median Harga: {{ selected_kec_name }}</h2>
+  <canvas id="trendChart" height="90"></canvas>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white fw-bold">Tabel Median Harga per Kecamatan</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Kecamatan</th>
+          <th>Wilayah</th>
+          {% for t in years %}
+          <th class="text-end">Tahun {{ t }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in table_rows %}
+        <tr>
+          <td class="fw-semibold">{{ r.kecamatan }}</td>
+          <td>{{ r.wilayah }}</td>
+          {% for t in years %}
+          <td class="text-end">
+            {% if r.medians[t] is not none %}
+              {{ r.medians[t]|rupiah }}
+            {% else %}
+              <span class="text-muted fst-italic">Data belum tersedia</span>
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ 2 + years|length }}" class="text-center py-4 text-muted">Belum ada data kecamatan.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if not db_error %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+const labels = {{ trend_series|map(attribute='tahun')|list|tojson }};
+const medians = {{ trend_series|map(attribute='median')|list|tojson }};
+const ctx = document.getElementById('trendChart');
+new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: labels,
+    datasets: [{
+      label: 'Median Harga (Rp)',
+      data: medians,
+      borderColor: '#1d4ed8',
+      backgroundColor: 'rgba(29, 78, 216, 0.1)',
+      borderWidth: 3,
+      tension: 0.25,
+      spanGaps: false,
+      fill: true
+    }]
+  },
+  options: {
+    responsive: true,
+    scales: {
+      y: {
+        ticks: {
+          callback: (val) => 'Rp ' + Number(val).toLocaleString('id-ID')
+        }
+      }
+    },
+    plugins: {
+      tooltip: {
+        callbacks: {
+          label: (ctx) => ctx.parsed.y === null ? 'Data belum tersedia' : 'Rp ' + Number(ctx.parsed.y).toLocaleString('id-ID')
+        }
+      }
+    }
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

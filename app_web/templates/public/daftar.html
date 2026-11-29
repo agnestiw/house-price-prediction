@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Registrasi Penjual / Agen{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-7">
+    <div class="card p-4">
+      <h1 class="h4 fw-bold mb-1">Daftar Akun Pemasang Iklan</h1>
+      <p class="text-muted small mb-3">Pilih mendaftar sebagai Penjual perorangan atau Agen Properti.</p>
+
+      <form method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="mb-3">
+          <label class="form-label fw-semibold">Jenis Akun</label>
+          <select name="peran" id="peranSelect" class="form-select" onchange="toggleAgenFields()">
+            <option value="penjual" {% if form_values.get('peran', 'penjual') == 'penjual' %}selected{% endif %}>Penjual Perorangan</option>
+            <option value="agen" {% if form_values.get('peran') == 'agen' %}selected{% endif %}>Agen Properti</option>
+          </select>
+        </div>
+
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Nama Lengkap</label>
+            <input type="text" name="nama" class="form-control" value="{{ form_values.get('nama', '') }}" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Nomor HP / WhatsApp</label>
+            <input type="text" name="no_hp" class="form-control" value="{{ form_values.get('no_hp', '') }}" placeholder="08xxxxxxxxxx" required>
+          </div>
+          <div class="col-12">
+            <label class="form-label fw-semibold">Email</label>
+            <input type="email" name="email" class="form-control" value="{{ form_values.get('email', '') }}" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Password (min. 6 karakter)</label>
+            <input type="password" name="password" class="form-control" minlength="6" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Konfirmasi Password</label>
+            <input type="password" name="konfirmasi_password" class="form-control" minlength="6" required>
+          </div>
+        </div>
+
+        <div id="agenFields" class="mt-3 pt-3 border-top" style="display: none;">
+          <h2 class="h6 fw-bold mb-2">Identitas &amp; Dokumen Agen Properti</h2>
+          <p class="small text-muted">Akun agen berstatus menunggu verifikasi admin sebelum dapat login.</p>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Nama Perusahaan / Kantor Properti</label>
+            <input type="text" name="nama_perusahaan" class="form-control" value="{{ form_values.get('nama_perusahaan', '') }}">
+          </div>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Unggah Foto KTP (JPG/PNG/PDF)</label>
+              <input type="file" name="foto_ktp" class="form-control" accept=".jpg,.jpeg,.png,.pdf">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Unggah Kartu Nama / Lisensi (JPG/PNG/PDF)</label>
+              <input type="file" name="foto_lisensi" class="form-control" accept=".jpg,.jpeg,.png,.pdf">
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-4">
+          <button type="submit" class="btn btn-primary w-100">Daftar Sekarang</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleAgenFields() {
+  const peran = document.getElementById('peranSelect').value;
+  document.getElementById('agenFields').style.display = (peran === 'agen') ? 'block' : 'none';
+}
+toggleAgenFields();
+</script>
+{% endblock %}
