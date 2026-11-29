@@ -15,8 +15,7 @@ for file in files:
     if os.path.exists(file):
         df = pd.read_csv(file)
 
-        # Ekstrak tahun dari nama file menggunakan regex ('rumah123_surabaya_2024_audit.csv' -> 2024)
-        match = re.search(r"_(\d{4})_audit", file)
+        match = re.search(r"_(\d{4})(?:_audit)?\.csv$", file)
         tahun = int(match.group(1)) if match else None
         df["tahun"] = tahun
 
