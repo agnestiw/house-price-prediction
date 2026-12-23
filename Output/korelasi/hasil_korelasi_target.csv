@@ -1,13 +1,13 @@
 ﻿kolom,variabel,rho,p_value,kekuatan,arah,uji (alpha=0.05)
-luas bangunan,Luas Bangunan,0.8771833396545942,0.0,Sangat kuat,Positif,Signifikan
-luas tanah,Luas Tanah,0.8396443042198026,0.0,Sangat kuat,Positif,Signifikan
-daya listrik,Daya Listrik,0.7180215982519499,0.0,Kuat,Positif,Signifikan
-kamar mandi,Kamar Mandi,0.6543974401121031,0.0,Kuat,Positif,Signifikan
-kamar tidur,Kamar Tidur,0.6103693520761895,0.0,Kuat,Positif,Signifikan
-jumlah lantai,Jumlah Lantai,0.3036697324393412,2.1836670951054497e-121,Rendah,Positif,Signifikan
-Nilai Tanah Zona,Nilai Tanah Zona,0.28746252375509035,7.176753756522341e-114,Rendah,Positif,Signifikan
-Jumlah Penduduk,Jumlah Penduduk,-0.16847524474370376,3.121419921936083e-39,Sangat rendah,Negatif,Signifikan
-lebar jalan,Lebar Jalan Depan,0.06812619485459702,1.3861333968813543e-07,Sangat rendah,Positif,Signifikan
-Tahun,Tahun,0.052493486152220374,4.980544308841752e-05,Sangat rendah,Positif,Signifikan
-UMK,UMK,0.052493486152220374,4.980544308841752e-05,Sangat rendah,Positif,Signifikan
-Inflasi y-o-y,Inflasi,0.05203268503661249,5.798107719603846e-05,Sangat rendah,Positif,Signifikan
+luas bangunan,Luas Bangunan,0.8769196339901247,0.0,Sangat kuat,Positif,Signifikan
+luas tanah,Luas Tanah,0.838987069697242,0.0,Sangat kuat,Positif,Signifikan
+daya listrik,Daya Listrik,0.7167747717824312,0.0,Kuat,Positif,Signifikan
+kamar mandi,Kamar Mandi,0.6534812546751804,0.0,Kuat,Positif,Signifikan
+kamar tidur,Kamar Tidur,0.609427024706558,0.0,Kuat,Positif,Signifikan
+jumlah lantai,Jumlah Lantai,0.3042500466868309,1.1769581086967901e-121,Rendah,Positif,Signifikan
+Nilai Tanah Zona,Nilai Tanah Zona,0.28756790653240133,9.078488862846309e-114,Rendah,Positif,Signifikan
+Jumlah Penduduk,Jumlah Penduduk,-0.17026583190048322,5.563391469790264e-40,Sangat rendah,Negatif,Signifikan
+lebar jalan,Lebar Jalan Depan,0.06739373342801278,1.9300938346015003e-07,Sangat rendah,Positif,Signifikan
+Tahun,Tahun,0.052265811750199405,5.447867315035324e-05,Sangat rendah,Positif,Signifikan
+UMK,UMK,0.052265811750199405,5.447867315035324e-05,Sangat rendah,Positif,Signifikan
+Inflasi y-o-y,Inflasi,0.05183939201943279,6.265995951293651e-05,Sangat rendah,Positif,Signifikan

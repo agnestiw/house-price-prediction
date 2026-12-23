@@ -85,7 +85,7 @@ def register_cli(app):
         if not path.exists():
             raise click.ClickException(f"File eksternal tidak ditemukan: {path}")
 
-        df = pd.read_csv(path)
+        df = pd.read_csv(path, encoding="utf-8-sig")
         wajib = {"Tahun", "Wilayah", "Kecamatan", "Jumlah Penduduk", "UMK", "Inflasi y-o-y", "Nilai Tanah Zona"}
         hilang = wajib - set(df.columns)
         if hilang:
@@ -192,7 +192,7 @@ def register_cli(app):
         inv_sert = {v: k for k, v in ENCODING["sertifikat"].items()}
         inv_kpr = {v: k for k, v in ENCODING["KPR"].items()}
 
-        df = pd.read_csv(path)
+        df = pd.read_csv(path, encoding="utf-8-sig")
         if limit > 0:
             df = df.head(limit)
 
@@ -202,6 +202,13 @@ def register_cli(app):
             if existing_count > 0:
                 click.echo(f"Tabel rumah sudah berisi {existing_count} baris. Impor dilewati agar tidak menimpa data.")
                 return
+
+            # Pastikan kolom daya_listrik pada tabel rumah mengizinkan NULL (sesuai missing value di dataset)
+            cur.execute("SHOW COLUMNS FROM rumah LIKE 'daya_listrik'")
+            col_info = cur.fetchone()
+            if col_info and str(col_info.get("Null", "")).upper() == "NO":
+                cur.execute("ALTER TABLE rumah MODIFY COLUMN daya_listrik INT NULL")
+                click.echo("Migrasi otomatis: kolom `rumah.daya_listrik` diubah menjadi NULLable.")
 
             cur.execute("SELECT id_kecamatan, nama_kecamatan FROM kecamatan")
             kec_map = {r["nama_kecamatan"].lower(): r["id_kecamatan"] for r in cur.fetchall()}
@@ -225,14 +232,14 @@ def register_cli(app):
                     INSERT INTO rumah (
                         id_admin, id_kecamatan, id_iklan, harga_rumah, luas_tanah,
                         luas_bangunan, jumlah_kamar_tidur, jumlah_kamar_mandi,
-                        jumlah_lantai, lebar_jalan_depan, legalitas, daya_listrik, kpr, tahun
-                    ) VALUES (NULL, %s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        jumlah_lantai, lebar_jalan_depan, legalitas, daya_listrik, kpr, tahun, sumber
+                    ) VALUES (NULL, %s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'dataset_awal')
                     """,
                     (
                         id_kec,
                         float(row["harga"]),
-                        float(row["luas tanah"]) if pd.notna(row["luas tanah"]) else 0.0,
-                        float(row["luas bangunan"]) if pd.notna(row["luas bangunan"]) else 0.0,
+                        int(round(float(row["luas tanah"]))) if pd.notna(row["luas tanah"]) else 0,
+                        int(round(float(row["luas bangunan"]))) if pd.notna(row["luas bangunan"]) else 0,
                         int(row["kamar tidur"]) if pd.notna(row["kamar tidur"]) else 1,
                         int(row["kamar mandi"]) if pd.notna(row["kamar mandi"]) else 1,
                         int(row["jumlah lantai"]) if pd.notna(row["jumlah lantai"]) else 1,
@@ -246,3 +253,32 @@ def register_cli(app):
                 inserted += 1
 
         click.echo(f"Berhasil mengimpor {inserted} baris data rumah awal ke tabel `rumah`.")
+
+    @app.cli.command("migrate-iklan-prediksi")
+    def migrate_iklan_prediksi_cmd():
+        """Menambahkan kolom harga_prediksi_rf, _xgb, _lgbm dan menyelaraskan daya_listrik NULLable."""
+        cols = [
+            ("harga_prediksi_rf", "DECIMAL(18, 2) NULL AFTER harga_prediksi"),
+            ("harga_prediksi_xgb", "DECIMAL(18, 2) NULL AFTER harga_prediksi_rf"),
+            ("harga_prediksi_lgbm", "DECIMAL(18, 2) NULL AFTER harga_prediksi_xgb"),
+        ]
+        with db_transaction() as (cur, _):
+            cur.execute("SHOW COLUMNS FROM iklan")
+            col_rows = {r["Field"]: r for r in cur.fetchall()}
+            added = []
+            for col_name, col_def in cols:
+                if col_name not in col_rows:
+                    cur.execute(f"ALTER TABLE iklan ADD COLUMN {col_name} {col_def}")
+                    added.append(col_name)
+            if "daya_listrik" in col_rows and str(col_rows["daya_listrik"].get("Null", "")).upper() == "NO":
+                cur.execute("ALTER TABLE iklan MODIFY COLUMN daya_listrik INT NULL")
+                added.append("iklan.daya_listrik(NULL)")
+            cur.execute("SHOW COLUMNS FROM rumah LIKE 'daya_listrik'")
+            r_col = cur.fetchone()
+            if r_col and str(r_col.get("Null", "")).upper() == "NO":
+                cur.execute("ALTER TABLE rumah MODIFY COLUMN daya_listrik INT NULL")
+                added.append("rumah.daya_listrik(NULL)")
+        if added:
+            click.echo(f"Migrasi berhasil diterapkan: {', '.join(added)}")
+        else:
+            click.echo("Skema tabel iklan dan rumah sudah sesuai.")

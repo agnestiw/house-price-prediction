@@ -50,7 +50,16 @@
             </div>
           </td>
           <td class="text-end fw-semibold">{{ it.harga_iklan|rupiah }}</td>
-          <td class="text-end small">{{ it.harga_prediksi|rupiah }}</td>
+          <td class="text-end small">
+            <div class="fw-semibold">{{ it.harga_prediksi|rupiah }}</div>
+            {% if it.harga_prediksi_rf and it.harga_prediksi_xgb and it.harga_prediksi_lgbm %}
+            <div class="text-muted" style="font-size: 0.75rem;">
+              RF: {{ it.harga_prediksi_rf|rupiah_singkat }}<br>
+              XGB: {{ it.harga_prediksi_xgb|rupiah_singkat }}<br>
+              LGBM: {{ it.harga_prediksi_lgbm|rupiah_singkat }}
+            </div>
+            {% endif %}
+          </td>
           <td class="text-end">{{ (it.komisi_persen ~ '%') if it.komisi_persen is not none else '-' }}</td>
           <td class="text-end">
             <span class="fw-semibold text-{{ 'danger' if it.diff.flagged else 'dark' }}">

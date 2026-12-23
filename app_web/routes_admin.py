@@ -1,3 +1,4 @@
+import json
 import threading
 import uuid
 from datetime import datetime
@@ -72,10 +73,12 @@ def verifikasi_iklan():
                         UPDATE iklan
                         SET status_verifikasi = 'disetujui',
                             id_admin = %s,
+                            tanggal_verifikasi = NOW(),
+                            catatan_verifikasi = %s,
                             tanggal_tayang = COALESCE(tanggal_tayang, NOW())
                         WHERE id_iklan = %s
                         """,
-                        (user["id"], id_iklan),
+                        (user["id"], catatan or None, id_iklan),
                     )
                 else:
                     cur.execute(
@@ -83,10 +86,12 @@ def verifikasi_iklan():
                         UPDATE iklan
                         SET status_verifikasi = 'ditolak',
                             id_admin = %s,
+                            tanggal_verifikasi = NOW(),
+                            catatan_verifikasi = %s,
                             tanggal_tayang = NULL
                         WHERE id_iklan = %s
                         """,
-                        (user["id"], id_iklan),
+                        (user["id"], catatan or None, id_iklan),
                     )
 
                 cur.execute(
@@ -269,16 +274,17 @@ def kelola_rumah():
                         if not ik:
                             continue
                         tahun_iklan = (ik["tanggal_terjual"] or ik["tanggal_iklan"]).year
+                        harga_trans = ik.get("harga_terjual") or ik["harga_iklan"]
                         cur.execute(
                             """
                             INSERT INTO rumah (
                                 id_admin, id_kecamatan, id_iklan, harga_rumah, luas_tanah,
                                 luas_bangunan, jumlah_kamar_tidur, jumlah_kamar_mandi,
-                                jumlah_lantai, lebar_jalan_depan, legalitas, daya_listrik, kpr, tahun
-                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                jumlah_lantai, lebar_jalan_depan, legalitas, daya_listrik, kpr, tahun, sumber
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'iklan_terjual')
                             """,
                             (
-                                user["id"], ik["id_kecamatan"], ik["id_iklan"], ik["harga_iklan"],
+                                user["id"], ik["id_kecamatan"], ik["id_iklan"], harga_trans,
                                 ik["luas_tanah"], ik["luas_bangunan"], ik["jumlah_kamar_tidur"],
                                 ik["jumlah_kamar_mandi"], ik["jumlah_lantai"], ik["lebar_jalan_depan"],
                                 ik["legalitas"], ik["daya_listrik"], ik["kpr"], tahun_iklan,
@@ -315,12 +321,12 @@ def kelola_rumah():
                         INSERT INTO rumah (
                             id_admin, id_kecamatan, id_iklan, harga_rumah, luas_tanah,
                             luas_bangunan, jumlah_kamar_tidur, jumlah_kamar_mandi,
-                            jumlah_lantai, lebar_jalan_depan, legalitas, daya_listrik, kpr, tahun
-                        ) VALUES (%s, %s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            jumlah_lantai, lebar_jalan_depan, legalitas, daya_listrik, kpr, tahun, sumber
+                        ) VALUES (%s, %s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'input_admin')
                         """,
                         (
                             user["id"], id_kecamatan, harga_rumah,
-                            specs["luas_tanah"], specs["luas_bangunan"],
+                            round(specs["luas_tanah"]), round(specs["luas_bangunan"]),
                             specs["jumlah_kamar_tidur"], specs["jumlah_kamar_mandi"],
                             specs["jumlah_lantai"], specs["lebar_jalan_depan"],
                             specs["legalitas"], specs["daya_listrik"], specs["kpr"], tahun,
@@ -372,11 +378,11 @@ def kelola_rumah():
                 where_clauses.append("(k.nama_kecamatan LIKE %s OR CAST(r.tahun AS CHAR) LIKE %s)")
                 params.extend([f"%{q}%", f"%{q}%"])
             if sumber == "dataset":
-                where_clauses.append("r.id_admin IS NULL AND r.id_iklan IS NULL")
+                where_clauses.append("r.sumber = 'dataset_awal'")
             elif sumber == "admin":
-                where_clauses.append("r.id_admin IS NOT NULL AND r.id_iklan IS NULL")
+                where_clauses.append("r.sumber = 'input_admin'")
             elif sumber == "iklan":
-                where_clauses.append("r.id_iklan IS NOT NULL")
+                where_clauses.append("r.sumber = 'iklan_terjual'")
 
             where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
 
@@ -548,7 +554,9 @@ def model_prediksi():
                         FROM rumah r
                         JOIN kecamatan k ON k.id_kecamatan = r.id_kecamatan
                         JOIN kecamatan_ekonomi ke ON ke.id_kecamatan = r.id_kecamatan AND ke.tahun = r.tahun
-                        WHERE r.id_admin IS NOT NULL OR r.id_iklan IS NOT NULL
+                        WHERE r.sumber IN ('input_admin', 'iklan_terjual')
+                           OR r.id_admin IS NOT NULL
+                           OR r.id_iklan IS NOT NULL
                         """
                     )
                     extra_rows = cur.fetchall()
@@ -576,26 +584,36 @@ def model_prediksi():
                 return redirect(url_for("admin.model_prediksi"))
             try:
                 cand_paths = {k: Path(v) for k, v in cand["candidate_paths"].items()}
+                cand_params = cand.get("candidate_params", {})
                 with db_transaction() as (cur, _):
-                    cur.execute("UPDATE model_prediksi SET status_aktif = 0")
+                    cur.execute("SELECT COALESCE(MAX(versi), 0) + 1 AS next_versi FROM model_prediksi")
+                    next_versi = int(cur.fetchone()["next_versi"])
+                    cur.execute("UPDATE model_prediksi SET status = 'arsip' WHERE status = 'aktif'")
                     for key, metrics in cand["results"].items():
                         _, filename, _ = MODEL_FILES[key]
-                        target_path = str((current_app.config["MODEL_DIR"] / filename).resolve())
+                        target_path = f"output/pemodelan/{filename}"
+                        param_json = json.dumps(cand_params.get(key, {})) if cand_params.get(key) else None
                         cur.execute(
                             """
                             INSERT INTO model_prediksi
-                              (id_admin, algoritma, tanggal_pelatihan, jumlah_data, mae, rmse, r2, mape, path_file, status_aktif)
-                            VALUES (%s, %s, NOW(), %s, %s, %s, %s, %s, %s, 1)
+                              (versi, id_admin, algoritma, skenario, tanggal_pelatihan,
+                               jumlah_data, jumlah_data_uji, mae, rmse, r2, mape,
+                               path_file, parameter, status)
+                            VALUES (%s, %s, %s, %s, NOW(), %s, %s, %s, %s, %s, %s, %s, %s, 'aktif')
                             """,
                             (
+                                next_versi,
                                 user["id"],
                                 metrics["Model"],
+                                "retrain_admin",
                                 cand["jumlah_data"],
+                                cand.get("jumlah_test"),
                                 round(metrics["MAE"], 2),
                                 round(metrics["RMSE"], 2),
-                                round(metrics["R2"], 6),
+                                round(metrics["R2"], 4),
                                 round(metrics["MAPE"], 4),
                                 target_path,
+                                param_json,
                             ),
                         )
                 model_registry.apply_candidate_models(cand_paths, cand["results"])
@@ -619,9 +637,16 @@ def model_prediksi():
     db_error = None
     try:
         with db_cursor(dictionary=True) as (cur, _):
-            cur.execute("SELECT * FROM model_prediksi WHERE status_aktif = 1 ORDER BY id_model ASC")
+            cur.execute("SELECT * FROM model_prediksi WHERE status = 'aktif' ORDER BY id_model ASC")
             active_models = cur.fetchall()
-            cur.execute("SELECT COUNT(*) AS c FROM rumah WHERE id_admin IS NOT NULL OR id_iklan IS NOT NULL")
+            cur.execute(
+                """
+                SELECT COUNT(*) AS c FROM rumah
+                WHERE sumber IN ('input_admin', 'iklan_terjual')
+                   OR id_admin IS NOT NULL
+                   OR id_iklan IS NOT NULL
+                """
+            )
             new_data_count = int(cur.fetchone()["c"])
     except DatabaseUnavailableError as exc:
         db_error = str(exc)

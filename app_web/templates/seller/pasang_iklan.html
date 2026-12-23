@@ -180,7 +180,13 @@ async function hitungRekomendasi() {
       box.innerHTML = `<span class="text-danger">${data.error}</span>`;
       return;
     }
-    let teks = `Estimasi acuan (${data.kecamatan}, data ${data.tahun}): <strong class="text-primary fs-6">${data.harga_prediksi_fmt}</strong>`;
+    let teks = `<strong>Estimasi 3 Model (${data.kecamatan}, data ${data.tahun}):</strong>
+      <div class="row g-2 mt-1 mb-1">
+        <div class="col-md-4"><span class="badge bg-secondary">Random Forest</span><br><strong>${data.random_forest_fmt}</strong></div>
+        <div class="col-md-4"><span class="badge bg-secondary">XGBoost</span><br><strong>${data.xgboost_fmt}</strong></div>
+        <div class="col-md-4"><span class="badge bg-secondary">LightGBM</span><br><strong>${data.lightgbm_fmt}</strong></div>
+      </div>
+      <div>Rentang: ${data.min_fmt} &ndash; ${data.max_fmt} | Acuan Utama (${data.model}): <strong class="text-primary">${data.harga_prediksi_fmt}</strong></div>`;
     if (data.diff) {
       teks += `<br>Harga iklan Anda <strong>${data.diff.selisih_persen.toFixed(2)}% ${data.diff.arah}</strong> acuan.`;
       if (data.diff.flagged) {

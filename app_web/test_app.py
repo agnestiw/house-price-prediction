@@ -63,6 +63,15 @@ class TestAppAndModels(unittest.TestCase):
         self.assertGreater(res["overall_max"], res["overall_min"])
         self.assertEqual(set(res["per_model"].keys()), {"random_forest", "xgboost", "lightgbm"})
 
+        single = model_registry.predict_single_kecamatan_all(specs, kec_rows[0], reference_key="average")
+        self.assertIn("random_forest", single)
+        self.assertIn("xgboost", single)
+        self.assertIn("lightgbm", single)
+        self.assertAlmostEqual(
+            single["reference"],
+            (single["random_forest"] + single["xgboost"] + single["lightgbm"]) / 3.0,
+        )
+
     def test_threshold_50_percent_rule(self):
         # Tepat 50% TIDAK memperoleh penanda
         d_exact = compute_price_diff(1500.0, 1000.0, threshold=50.0)

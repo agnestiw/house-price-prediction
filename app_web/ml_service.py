@@ -146,10 +146,9 @@ class FeatureEngineer(BaseEstimator, TransformerMixin):
 
 
 def _ensure_main_feature_engineer():
-    """Pastikan __main__.FeatureEngineer tersedia untuk joblib/pickle."""
+    """Pastikan __main__.FeatureEngineer memakai superset fitur turunan agar kompatibel semua .pkl."""
     import __main__
-    if not hasattr(__main__, "FeatureEngineer"):
-        setattr(__main__, "FeatureEngineer", FeatureEngineer)
+    setattr(__main__, "FeatureEngineer", FeatureEngineer)
 
 
 def load_bundle(path: Path):
@@ -384,6 +383,47 @@ class ModelRegistry:
             pred = float(np.asarray(model.predict(X), dtype=float)[0])
             return pred
 
+    def predict_single_kecamatan_all(
+        self,
+        specs: dict,
+        kecamatan_row: dict,
+        reference_key: str = "average",
+    ) -> dict:
+        """
+        Menjalankan ketiga model (Random Forest, XGBoost, LightGBM) untuk 1 kecamatan.
+        Mengembalikan masing-masing estimasi, rata-rata, min, max, dan nilai acuan utama.
+        """
+        with self._lock:
+            if len(self._bundles) < len(MODEL_FILES):
+                missing_msg = "; ".join(f"{k}: {v}" for k, v in self._errors.items())
+                raise RuntimeError(f"Model prediksi belum lengkap/tersedia. {missing_msg}")
+
+            X = build_feature_dataframe(specs, [kecamatan_row])
+            rf_val = float(np.asarray(self._bundles["random_forest"]["model"].predict(X), dtype=float)[0])
+            xgb_val = float(np.asarray(self._bundles["xgboost"]["model"].predict(X), dtype=float)[0])
+            lgbm_val = float(np.asarray(self._bundles["lightgbm"]["model"].predict(X), dtype=float)[0])
+
+        vals = [rf_val, xgb_val, lgbm_val]
+        avg_val = float(sum(vals) / len(vals))
+        ref_map = {
+            "random_forest": rf_val,
+            "xgboost": xgb_val,
+            "lightgbm": lgbm_val,
+            "average": avg_val,
+        }
+        ref_val = ref_map.get(reference_key, avg_val)
+
+        return {
+            "random_forest": rf_val,
+            "xgboost": xgb_val,
+            "lightgbm": lgbm_val,
+            "average": avg_val,
+            "min": float(min(vals)),
+            "max": float(max(vals)),
+            "reference": ref_val,
+            "reference_key": reference_key if reference_key in ref_map else "average",
+        }
+
     def apply_candidate_models(self, candidate_paths: dict[str, Path], eval_results: dict[str, dict]):
         """Menyalin model kandidat ke MODEL_DIR dan memuat ulang registry secara aman."""
         with self._lock:
@@ -423,8 +463,15 @@ def train_candidate_models(
     if not data_test_path.exists():
         raise FileNotFoundError(f"Dataset testing tidak ditemukan: {data_test_path}")
 
-    train_df = pd.read_csv(data_train_path)
-    test_df = pd.read_csv(data_test_path)
+    train_df = pd.read_csv(data_train_path, encoding="utf-8-sig")
+    test_df = pd.read_csv(data_test_path, encoding="utf-8-sig")
+
+    # Abaikan kolom lama seperti property_id jika masih ada di file lama; pastikan 16 fitur + harga tersedia
+    wajib_kolom = set(FEATURE_ORDER) | {"harga"}
+    for label_ds, df_cek in [("data_train.csv", train_df), ("data_test.csv", test_df)]:
+        kurang = wajib_kolom - set(df_cek.columns)
+        if kurang:
+            raise ValueError(f"{label_ds} kekurangan kolom wajib: {sorted(kurang)}")
 
     if extra_rumah_rows:
         extra_records = []
@@ -459,21 +506,23 @@ def train_candidate_models(
 
     categorical = ["kecamatan", "Wilayah", "sertifikat", "KPR", "lebar jalan"]
     numeric = [c for c in FEATURE_ORDER if c not in categorical]
-    numeric_fe = numeric + [
+    numeric_fe_5 = numeric + [
         "rasio_lb_lt", "luas_total", "estimasi_nilai_tanah",
-        "total_kamar", "luas_per_lantai", "rasio_kamar_luas", "ntz_x_lb",
+        "total_kamar", "luas_per_lantai",
     ]
+    numeric_fe_7 = numeric_fe_5 + ["rasio_kamar_luas", "ntz_x_lb"]
 
-    preprocessor = ColumnTransformer(
-        transformers=[
-            ("num", SimpleImputer(strategy="median", add_indicator=True), numeric_fe),
-            ("cat", Pipeline([
-                ("fill", SimpleImputer(strategy="most_frequent")),
-                ("encode", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
-            ]), categorical),
-        ],
-        remainder="drop",
-    )
+    def _make_preprocessor(num_cols):
+        return ColumnTransformer(
+            transformers=[
+                ("num", SimpleImputer(strategy="median", add_indicator=True), num_cols),
+                ("cat", Pipeline([
+                    ("fill", SimpleImputer(strategy="most_frequent")),
+                    ("encode", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
+                ]), categorical),
+            ],
+            remainder="drop",
+        )
 
     candidate_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -482,19 +531,22 @@ def train_candidate_models(
         "random_forest": (
             "Random Forest",
             RandomForestRegressor(
-                n_estimators=300, max_depth=20, min_samples_leaf=2,
-                max_features=0.6, max_samples=0.85, random_state=42, n_jobs=-1,
+                n_estimators=500, max_depth=None, min_samples_leaf=1,
+                max_features=0.2, bootstrap=False, random_state=42, n_jobs=-1,
             ),
             False,
+            numeric_fe_5,
         ),
         "xgboost": (
             "XGBoost",
             XGBRegressor(
-                objective="reg:squarederror", n_estimators=600, max_depth=5,
-                learning_rate=0.04, subsample=0.85, colsample_bytree=0.8,
-                reg_lambda=5, random_state=42, n_jobs=-1,
+                objective="reg:squarederror", n_estimators=600, max_depth=4,
+                min_child_weight=2, gamma=0.1, learning_rate=0.04,
+                subsample=0.95, colsample_bytree=0.9, reg_alpha=1,
+                reg_lambda=2, random_state=42, n_jobs=-1,
             ),
             False,
+            numeric_fe_5,
         ),
         "lightgbm": (
             "LightGBM",
@@ -505,20 +557,22 @@ def train_candidate_models(
                 random_state=42, n_jobs=-1, verbosity=-1,
             ),
             True,
+            numeric_fe_7,
         ),
     }
 
     results = {}
     candidate_paths = {}
+    candidate_params = {}
 
-    for key, (label, est, use_log) in configs.items():
+    for key, (label, est, use_log, num_cols) in configs.items():
         model_step = (
             TransformedTargetRegressor(regressor=est, func=np.log1p, inverse_func=np.expm1)
             if use_log else est
         )
         pipe = Pipeline([
             ("fe", FeatureEngineer()),
-            ("pre", clone(preprocessor)),
+            ("pre", _make_preprocessor(num_cols)),
             ("model", model_step),
         ])
         pipe.fit(X_train, y_train)
@@ -535,12 +589,18 @@ def train_candidate_models(
         results[key] = metrics
 
         cand_path = candidate_dir / f"candidate_{key}_{ts}.pkl"
+        clean_params = {
+            k: v for k, v in est.get_params().items()
+            if v is not None and isinstance(v, (int, float, str, bool))
+        }
+        candidate_params[key] = clean_params
         bundle = {
             "model": pipe,
             "nama_model": label,
             "fitur": FEATURE_ORDER,
             "fitur_kategorikal": categorical,
             "fitur_numerik": numeric,
+            "parameter_terbaik": clean_params,
             "target_transform_internal": "log1p/expm1" if use_log else "none",
             "output": "harga dalam Rupiah",
             "trained_at": datetime.now().isoformat(),
@@ -554,5 +614,6 @@ def train_candidate_models(
         "jumlah_test": len(test_df),
         "results": results,
         "candidate_paths": {k: str(v) for k, v in candidate_paths.items()},
+        "candidate_params": candidate_params,
         "trained_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }

@@ -6,6 +6,16 @@ BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
 
+def _resolve_cfg_path(env_key: str, default_rel: Path) -> Path:
+    raw = os.environ.get(env_key)
+    if not raw:
+        return (BASE_DIR.parent / default_rel).resolve()
+    p = Path(raw)
+    if not p.is_absolute():
+        p = BASE_DIR / p
+    return p.resolve()
+
+
 class Config:
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev-secret-key-ubah-di-env")
 
@@ -15,15 +25,15 @@ class Config:
     MYSQL_PASSWORD = os.environ.get("MYSQL_PASSWORD", "")
     MYSQL_DATABASE = os.environ.get("MYSQL_DATABASE", "prediksi_harga_rumah")
 
-    MODEL_DIR = Path(os.environ.get("MODEL_DIR", str(BASE_DIR.parent / "Output" / "pemodelan"))).resolve()
-    DATA_TRAIN_PATH = Path(os.environ.get("DATA_TRAIN_PATH", str(BASE_DIR.parent / "Output" / "data_train.csv"))).resolve()
-    DATA_TEST_PATH = Path(os.environ.get("DATA_TEST_PATH", str(BASE_DIR.parent / "Output" / "data_test.csv"))).resolve()
-    EKSTERNAL_CSV_PATH = Path(os.environ.get("EKSTERNAL_CSV_PATH", str(BASE_DIR.parent / "dataset_eksternal.csv"))).resolve()
-    PREPROCESSED_CSV_PATH = Path(
-        os.environ.get("PREPROCESSED_CSV_PATH", str(BASE_DIR.parent / "Output" / "preprocessing" / "hasil-preprocessed.csv"))
-    ).resolve()
+    MODEL_DIR = _resolve_cfg_path("MODEL_DIR", Path("output") / "pemodelan")
+    DATA_TRAIN_PATH = _resolve_cfg_path("DATA_TRAIN_PATH", Path("output") / "data_train.csv")
+    DATA_TEST_PATH = _resolve_cfg_path("DATA_TEST_PATH", Path("output") / "data_test.csv")
+    EKSTERNAL_CSV_PATH = _resolve_cfg_path("EKSTERNAL_CSV_PATH", Path("dataset_eksternal.csv"))
+    PREPROCESSED_CSV_PATH = _resolve_cfg_path(
+        "PREPROCESSED_CSV_PATH", Path("output") / "preprocessing" / "hasil-preprocessed.csv"
+    )
 
-    REFERENCE_MODEL = os.environ.get("REFERENCE_MODEL", "lightgbm")
+    REFERENCE_MODEL = os.environ.get("REFERENCE_MODEL", "average")
 
     # Upload directories
     PUBLIC_UPLOAD_DIR = BASE_DIR / "static" / "uploads" / "iklan"

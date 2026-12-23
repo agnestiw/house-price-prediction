@@ -26,7 +26,7 @@ from sklearn.metrics import (
     mean_squared_error,
     r2_score,
 )
-from sklearn.model_selection import GroupKFold, RandomizedSearchCV
+from sklearn.model_selection import KFold, RandomizedSearchCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
@@ -54,7 +54,6 @@ OUT = Path("output/pemodelan")
 DETAIL = OUT / "detail"
 
 TARGET = "harga"
-GROUP = "property_id"
 
 KOLOM_KATEGORIKAL = [
     "kecamatan",
@@ -93,12 +92,11 @@ def hitung_metrik(aktual, prediksi):
     }
 
 
-def tabel_prediksi(ids, aktual, prediksi, fold=None):
+def tabel_prediksi(aktual, prediksi, fold=None):
     aktual = np.asarray(aktual, dtype=float)
     prediksi = np.asarray(prediksi, dtype=float)
 
     hasil = pd.DataFrame({
-        "property_id": np.asarray(ids),
         "aktual": aktual,
         "prediksi": prediksi,
         "residual": aktual - prediksi,
@@ -133,10 +131,10 @@ def interval_bootstrap_r2(aktual, prediksi, n=N_BOOTSTRAP, seed=SEED):
 # ===========================================================================
 
 def baca_data():
-    train = pd.read_csv(INPUT_TRAIN, dtype={GROUP: "string"})
-    test = pd.read_csv(INPUT_TEST, dtype={GROUP: "string"})
+    train = pd.read_csv(INPUT_TRAIN)
+    test = pd.read_csv(INPUT_TEST)
 
-    wajib = {TARGET, GROUP}
+    wajib = {TARGET}
 
     for label, data in [("Training", train), ("Testing", test)]:
         hilang = wajib - set(data.columns)
@@ -150,12 +148,6 @@ def baca_data():
         if data.empty:
             raise ValueError(f"Data {label} kosong.")
 
-        ids = data[GROUP].str.strip()
-
-        if ids.isna().any() or ids.eq("").any():
-            raise ValueError(f"{label}: property_id tidak boleh kosong.")
-
-        data[GROUP] = ids
         data[TARGET] = pd.to_numeric(data[TARGET], errors="raise")
         target = data[TARGET].to_numpy(dtype=float)
 
@@ -164,9 +156,9 @@ def baca_data():
                 f"{label}: harga harus positif, tidak kosong, dan finite."
             )
 
-    features = [kol for kol in train.columns if kol not in [TARGET, GROUP]]
+    features = [kol for kol in train.columns if kol != TARGET]
 
-    fitur_test = [kol for kol in test.columns if kol not in [TARGET, GROUP]]
+    fitur_test = [kol for kol in test.columns if kol != TARGET]
 
     if set(features) != set(fitur_test):
         raise ValueError(
@@ -194,19 +186,6 @@ def baca_data():
                 raise ValueError(
                     f"{label}: kolom '{kol}' mengandung infinity."
                 )
-
-    irisan = set(train[GROUP]) & set(test[GROUP])
-
-    if irisan:
-        raise ValueError(
-            f"Ada {len(irisan)} property_id yang muncul di training "
-            "dan testing. Perbaiki pembagian data terlebih dahulu."
-        )
-
-    if train[GROUP].nunique() < FOLDS:
-        raise ValueError(
-            f"Jumlah property_id unik pada training harus minimal {FOLDS}."
-        )
 
     return train, test, features, categorical, numeric
 
@@ -298,7 +277,6 @@ def main():
 
     X = train[features].copy()
     y = train[TARGET].copy()
-    groups = train[GROUP].copy()
 
     Xt = test[features].copy()
     yt = test[TARGET].copy()
@@ -336,22 +314,14 @@ def main():
         remainder="drop",
     )
 
-    outer_splits = list(GroupKFold(n_splits=FOLDS).split(X, y, groups))
+    outer_splits = list(KFold(n_splits=FOLDS, shuffle=True, random_state=SEED).split(X, y))
 
     inner_splits_per_fold = []
 
     for fold, (idx_train, _) in enumerate(outer_splits, start=1):
-        groups_inner = groups.iloc[idx_train]
-
-        if groups_inner.nunique() < FOLDS:
-            raise ValueError(
-                f"Outer fold {fold}: jumlah grup training tidak cukup "
-                f"untuk {FOLDS} inner fold."
-            )
-
         inner_splits = list(
-            GroupKFold(n_splits=FOLDS).split(
-                X.iloc[idx_train], y.iloc[idx_train], groups_inner,
+            KFold(n_splits=FOLDS, shuffle=True, random_state=SEED).split(
+                X.iloc[idx_train], y.iloc[idx_train],
             )
         )
         inner_splits_per_fold.append(inner_splits)
@@ -363,7 +333,6 @@ def main():
 
     if SIMPAN_DETAIL:
         pd.DataFrame({
-            "property_id": groups.to_numpy(),
             "harga": y.to_numpy(),
             "outer_fold": fold_assignment,
         }).to_csv(DETAIL / "pembagian_outer_fold_lgbm.csv", index=False)
@@ -448,7 +417,7 @@ def main():
 
         if SIMPAN_DETAIL:
             tabel_prediksi(
-                groups.iloc[idx_valid], y.iloc[idx_valid],
+                y.iloc[idx_valid],
                 pred_valid, fold=fold,
             ).sort_values(
                 "error_kuadrat", ascending=False,
@@ -466,7 +435,7 @@ def main():
 
     if SIMPAN_DETAIL:
         tabel_prediksi(
-            groups, y, oof_predictions, fold=fold_assignment,
+            y, oof_predictions, fold=fold_assignment,
         ).to_csv(
             DETAIL / f"{NAMA_MODEL}_oof_prediksi.csv", index=False,
         )

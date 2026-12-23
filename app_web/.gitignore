@@ -1,0 +1,13 @@
+# Kredensial & konfigurasi lokal
+.env
+
+# Dokumen privat agen (KTP/lisensi) & kandidat model lokal
+instance/
+
+# Foto iklan yang diunggah pengguna
+static/uploads/iklan/*
+!static/uploads/iklan/.gitkeep
+
+# Cache Python
+__pycache__/
+*.py[cod]

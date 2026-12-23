@@ -40,6 +40,9 @@ Database menggunakan **InnoDB** dan **utf8mb4** (`prediksi_harga_rumah`, 10 tabe
 # 1. Buat skema database (aman, menggunakan CREATE IF NOT EXISTS)
 flask --app app.py init-db
 
+# (Jika database sudah dibuat sebelumnya, tambahkan kolom 3 model pada tabel iklan)
+flask --app app.py migrate-iklan-prediksi
+
 # 2. Impor data 31 kecamatan & indikator ekonomi dari dataset_eksternal.csv
 flask --app app.py import-eksternal
 

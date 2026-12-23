@@ -100,6 +100,13 @@
         </div>
         <div class="mt-auto pt-2 border-top small">
           Acuan Model: <strong>{{ item.harga_prediksi|rupiah_singkat }}</strong><br>
+          {% if item.harga_prediksi_rf and item.harga_prediksi_xgb and item.harga_prediksi_lgbm %}
+          <span class="text-muted" style="font-size: 0.78rem;">
+            RF: {{ item.harga_prediksi_rf|rupiah_singkat }} &middot;
+            XGB: {{ item.harga_prediksi_xgb|rupiah_singkat }} &middot;
+            LGBM: {{ item.harga_prediksi_lgbm|rupiah_singkat }}
+          </span><br>
+          {% endif %}
           <span class="text-{{ 'danger' if item.diff.arah == 'di atas' else 'success' }}">
             {{ '%.1f'|format(item.diff.selisih_persen) }}% {{ item.diff.arah }} acuan
           </span>

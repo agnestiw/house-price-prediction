@@ -3,13 +3,6 @@
 
 Menggunakan GridSearchCV (exhaustive) alih-alih RandomizedSearchCV
 agar seluruh kombinasi parameter dinilai secara menyeluruh.
-
-PERBAIKAN V2:
-- Target log1p(harga) via TransformedTargetRegressor → mengurangi pengaruh
-  skewness harga (6.5) dan memperbaiki prediksi pada rumah bernilai tinggi.
-- Fitur turunan tambahan (rasio_kamar_luas, ntz_x_lb).
-- Ruang hyperparameter lebih luas.
-
 predict() langsung menghasilkan harga dalam Rupiah.
 """
 import os
@@ -21,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from sklearn.base import BaseEstimator, TransformerMixin, clone
-from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
+from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
@@ -30,7 +23,7 @@ from sklearn.metrics import (
     mean_squared_error,
     r2_score,
 )
-from sklearn.model_selection import GroupKFold, GridSearchCV
+from sklearn.model_selection import KFold, GridSearchCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
@@ -55,7 +48,6 @@ OUT = Path("output/pemodelan")
 DETAIL = OUT / "detail"
 
 TARGET = "harga"
-GROUP = "property_id"
 
 KOLOM_KATEGORIKAL = [
     "kecamatan",
@@ -94,12 +86,11 @@ def hitung_metrik(aktual, prediksi):
     }
 
 
-def tabel_prediksi(ids, aktual, prediksi, fold=None):
+def tabel_prediksi(aktual, prediksi, fold=None):
     aktual = np.asarray(aktual, dtype=float)
     prediksi = np.asarray(prediksi, dtype=float)
 
     hasil = pd.DataFrame({
-        "property_id": np.asarray(ids),
         "aktual": aktual,
         "prediksi": prediksi,
         "residual": aktual - prediksi,
@@ -134,10 +125,10 @@ def interval_bootstrap_r2(aktual, prediksi, n=N_BOOTSTRAP, seed=SEED):
 # ===========================================================================
 
 def baca_data():
-    train = pd.read_csv(INPUT_TRAIN, dtype={GROUP: "string"})
-    test = pd.read_csv(INPUT_TEST, dtype={GROUP: "string"})
+    train = pd.read_csv(INPUT_TRAIN)
+    test = pd.read_csv(INPUT_TEST)
 
-    wajib = {TARGET, GROUP}
+    wajib = {TARGET}
 
     for label, data in [("Training", train), ("Testing", test)]:
         hilang = wajib - set(data.columns)
@@ -151,12 +142,6 @@ def baca_data():
         if data.empty:
             raise ValueError(f"Data {label} kosong.")
 
-        ids = data[GROUP].str.strip()
-
-        if ids.isna().any() or ids.eq("").any():
-            raise ValueError(f"{label}: property_id tidak boleh kosong.")
-
-        data[GROUP] = ids
         data[TARGET] = pd.to_numeric(data[TARGET], errors="raise")
         target = data[TARGET].to_numpy(dtype=float)
 
@@ -165,9 +150,9 @@ def baca_data():
                 f"{label}: harga harus positif, tidak kosong, dan finite."
             )
 
-    features = [kol for kol in train.columns if kol not in [TARGET, GROUP]]
+    features = [kol for kol in train.columns if kol != TARGET]
 
-    fitur_test = [kol for kol in test.columns if kol not in [TARGET, GROUP]]
+    fitur_test = [kol for kol in test.columns if kol != TARGET]
 
     if set(features) != set(fitur_test):
         raise ValueError(
@@ -196,17 +181,9 @@ def baca_data():
                     f"{label}: kolom '{kol}' mengandung infinity."
                 )
 
-    irisan = set(train[GROUP]) & set(test[GROUP])
-
-    if irisan:
+    if len(train) < FOLDS:
         raise ValueError(
-            f"Ada {len(irisan)} property_id yang muncul di training "
-            "dan testing. Perbaiki pembagian data terlebih dahulu."
-        )
-
-    if train[GROUP].nunique() < FOLDS:
-        raise ValueError(
-            f"Jumlah property_id unik pada training harus minimal {FOLDS}."
+            f"Jumlah baris training harus minimal {FOLDS}."
         )
 
     return train, test, features, categorical, numeric
@@ -222,8 +199,6 @@ FITUR_TURUNAN = [
     "estimasi_nilai_tanah",
     "total_kamar",
     "luas_per_lantai",
-    "rasio_kamar_luas",
-    "ntz_x_lb",
 ]
 
 
@@ -242,15 +217,11 @@ class FeatureEngineer(BaseEstimator, TransformerMixin):
         ntz = X["Nilai Tanah Zona"].astype(float)
         jl = X["jumlah lantai"].astype(float)
 
-        total_kamar = kt + km
-
         X["rasio_lb_lt"] = np.where(lt > 0, lb / lt, np.nan)
         X["luas_total"] = lt + lb
         X["estimasi_nilai_tanah"] = lt * ntz
-        X["total_kamar"] = total_kamar
+        X["total_kamar"] = kt + km
         X["luas_per_lantai"] = np.where(jl > 0, lb / jl, lb)
-        X["rasio_kamar_luas"] = np.where(lb > 0, total_kamar / lb, np.nan)
-        X["ntz_x_lb"] = ntz * lb
         return X
 
 
@@ -260,13 +231,28 @@ def konfigurasi_model():
         n_jobs=1,
     )
 
-    param_grid = {
-        "n_estimators": [300, 500, 700],
-        "max_depth": [14, 18, 22, None],
-        "min_samples_leaf": [1, 2, 4],
-        "max_features": [0.3, 0.5, 0.7],
-        "max_samples": [0.75, 0.85, 0.95],
-    }
+    # GridSearchCV mencoba seluruh kombinasi (exhaustive search) pada dua rezim:
+    # 1. bootstrap=True dengan subsampling baris (max_samples=0.85)
+    # 2. bootstrap=False (seluruh sampel latih masuk ke tiap pohon agar rumah bernilai
+    #    tinggi tidak terlewat 36.8% out-of-bag) dipadukan dekorrelasi fitur kuat
+    #    (max_features=0.2 - 0.35) dan pohon dalam (max_depth=None, min_samples_leaf=1).
+    param_grid = [
+        {
+            "bootstrap": [True],
+            "n_estimators": [300, 500],
+            "max_depth": [20, None],
+            "min_samples_leaf": [1, 2],
+            "max_features": [0.2, 0.35],
+            "max_samples": [0.85],
+        },
+        {
+            "bootstrap": [False],
+            "n_estimators": [300, 500],
+            "max_depth": [20, None],
+            "min_samples_leaf": [1, 2],
+            "max_features": [0.2, 0.3, 0.35],
+        },
+    ]
 
     return estimator, param_grid
 
@@ -289,7 +275,6 @@ def main():
 
     X = train[features].copy()
     y = train[TARGET].copy()
-    groups = train[GROUP].copy()
 
     Xt = test[features].copy()
     yt = test[TARGET].copy()
@@ -302,8 +287,8 @@ def main():
     print(f"Kategori : {categorical}")
     print(f"Numerik  : {numeric}")
     print(f"Metode   : GridSearchCV (exhaustive)")
-    print(f"Evaluasi : {FOLDS} outer fold")
-    print("Target   : log1p(harga) → prediksi dalam Rupiah (TransformedTargetRegressor)")
+    print(f"Evaluasi : {FOLDS}-fold KFold CV")
+    print("Target   : harga langsung dalam Rupiah (tanpa log1p untuk menghindari bias Jensen pada RF)")
 
     numeric_fe = numeric + FITUR_TURUNAN
 
@@ -327,164 +312,63 @@ def main():
         remainder="drop",
     )
 
-    outer_splits = list(GroupKFold(n_splits=FOLDS).split(X, y, groups))
-
-    inner_splits_per_fold = []
-
-    for fold, (idx_train, _) in enumerate(outer_splits, start=1):
-        groups_inner = groups.iloc[idx_train]
-
-        if groups_inner.nunique() < FOLDS:
-            raise ValueError(
-                f"Outer fold {fold}: jumlah grup training tidak cukup "
-                f"untuk {FOLDS} inner fold."
-            )
-
-        inner_splits = list(
-            GroupKFold(n_splits=FOLDS).split(
-                X.iloc[idx_train], y.iloc[idx_train], groups_inner,
-            )
-        )
-        inner_splits_per_fold.append(inner_splits)
+    cv_splits = list(
+        KFold(n_splits=FOLDS, shuffle=True, random_state=SEED).split(X, y)
+    )
 
     fold_assignment = np.zeros(len(train), dtype=int)
 
-    for fold, (_, idx_valid) in enumerate(outer_splits, start=1):
+    for fold, (_, idx_valid) in enumerate(cv_splits, start=1):
         fold_assignment[idx_valid] = fold
 
     if SIMPAN_DETAIL:
         pd.DataFrame({
-            "property_id": groups.to_numpy(),
             "harga": y.to_numpy(),
-            "outer_fold": fold_assignment,
-        }).to_csv(DETAIL / "pembagian_outer_fold_rf.csv", index=False)
+            "fold": fold_assignment,
+        }).to_csv(DETAIL / "pembagian_fold_rf.csv", index=False)
 
     estimator, param_grid = konfigurasi_model()
 
     pipeline = Pipeline([
         ("fe", FeatureEngineer()),
         ("pre", clone(preprocessor)),
-        ("model", TransformedTargetRegressor(
-            regressor=estimator,
-            func=np.log1p,
-            inverse_func=np.expm1,
-        )),
+        ("model", estimator),
     ])
 
-    parameter_space = {
-        f"model__regressor__{key}": values
-        for key, values in param_grid.items()
-    }
-
-    total_kombinasi = 1
-    for v in param_grid.values():
-        total_kombinasi *= len(v)
+    if isinstance(param_grid, list):
+        parameter_space = [
+            {f"model__{key}": values for key, values in grid.items()}
+            for grid in param_grid
+        ]
+        total_kombinasi = sum(
+            int(np.prod([len(v) for v in grid.values()]))
+            for grid in param_grid
+        )
+    else:
+        parameter_space = {
+            f"model__{key}": values
+            for key, values in param_grid.items()
+        }
+        total_kombinasi = int(np.prod([len(v) for v in param_grid.values()]))
     print(f"Total kombinasi GridSearchCV: {total_kombinasi}")
 
     # -------------------------------------------------------------------
-    # A. NESTED CROSS-VALIDATION
+    # A. TUNING HYPERPARAMETER PADA SELURUH DATA TRAINING
     # -------------------------------------------------------------------
 
-    judul(f"NESTED CV — {NAMA_MODEL}")
+    judul(f"TUNING GRIDSEARCHCV — {NAMA_MODEL}")
 
-    fold_rows = []
-    oof_predictions = np.full(len(X), np.nan)
-
-    for fold, (idx_train, idx_valid) in enumerate(outer_splits, start=1):
-        print(
-            f"\n{NAMA_MODEL} | outer fold {fold}/{FOLDS}: "
-            f"GridSearchCV ({total_kombinasi} kombinasi)...",
-            flush=True,
-        )
-
-        search = GridSearchCV(
-            estimator=pipeline,
-            param_grid=parameter_space,
-            scoring="r2",
-            cv=inner_splits_per_fold[fold - 1],
-            refit=True,
-            n_jobs=N_JOBS_SEARCH,
-            error_score="raise",
-            return_train_score=True,
-        )
-
-        search.fit(X.iloc[idx_train], y.iloc[idx_train])
-
-        pred_train = search.predict(X.iloc[idx_train])
-        pred_valid = search.predict(X.iloc[idx_valid])
-
-        oof_predictions[idx_valid] = pred_valid
-
-        metrics_train = hitung_metrik(y.iloc[idx_train], pred_train)
-        metrics_valid = hitung_metrik(y.iloc[idx_valid], pred_valid)
-
-        row = {
-            "fold": fold,
-            "jumlah_training": len(idx_train),
-            "jumlah_validasi": len(idx_valid),
-            "R2_training": metrics_train["R2"],
-            **metrics_valid,
-            "gap_R2": metrics_train["R2"] - metrics_valid["R2"],
-        }
-
-        fold_rows.append(row)
-
-        print(
-            f"{NAMA_MODEL} | fold {fold} | "
-            f"R² train: {row['R2_training']:.4f} | "
-            f"R² validasi: {row['R2']:.4f} | "
-            f"RMSE: Rp {row['RMSE']:,.0f}",
-            flush=True,
-        )
-
-        if SIMPAN_DETAIL:
-            tabel_prediksi(
-                groups.iloc[idx_valid], y.iloc[idx_valid],
-                pred_valid, fold=fold,
-            ).sort_values(
-                "error_kuadrat", ascending=False,
-            ).to_csv(
-                DETAIL / f"{NAMA_MODEL}_fold_{fold}_prediksi.csv",
-                index=False,
-            )
-
-    folds = pd.DataFrame(fold_rows)
-
-    if SIMPAN_DETAIL:
-        folds.to_csv(DETAIL / f"{NAMA_MODEL}_nested_cv.csv", index=False)
-
-    oof_metrics = hitung_metrik(y, oof_predictions)
-
-    if SIMPAN_DETAIL:
-        tabel_prediksi(
-            groups, y, oof_predictions, fold=fold_assignment,
-        ).to_csv(
-            DETAIL / f"{NAMA_MODEL}_oof_prediksi.csv", index=False,
-        )
-
-    cv_summary = {
-        "Model": NAMA_MODEL,
-        "R2_CV": folds["R2"].mean(),
-        "R2_std": folds["R2"].std(),
-        "R2_min": folds["R2"].min(),
-        "R2_max": folds["R2"].max(),
-        "R2_OOF": oof_metrics["R2"],
-        "RMSE_OOF": oof_metrics["RMSE"],
-    }
-
-    # -------------------------------------------------------------------
-    # B. TUNING FINAL PADA SELURUH DATA TRAINING
-    # -------------------------------------------------------------------
-
-    judul(f"TUNING FINAL — {NAMA_MODEL}")
-
-    print("GridSearchCV pada seluruh data training...", flush=True)
+    print(
+        f"GridSearchCV ({total_kombinasi} kombinasi × {FOLDS} fold) "
+        "pada seluruh data training...",
+        flush=True,
+    )
 
     final_search = GridSearchCV(
         estimator=pipeline,
         param_grid=parameter_space,
         scoring="r2",
-        cv=outer_splits,
+        cv=cv_splits,
         refit=True,
         n_jobs=N_JOBS_SEARCH,
         error_score="raise",
@@ -498,7 +382,7 @@ def main():
     print("\nParameter terbaik:")
 
     for key, value in final_search.best_params_.items():
-        nama_parameter = key.replace("model__regressor__", "")
+        nama_parameter = key.replace("model__", "")
         print(f"  {nama_parameter:<20}: {value}")
 
     print(
@@ -523,7 +407,7 @@ def main():
         "fitur_numerik": numeric,
         "encoding_fitur_baru": {},
         "log_target": False,
-        "target_transform_internal": "log1p/expm1",
+        "target_transform_internal": "none",
         "input": "fitur hasil preprocessing dan encoding sebelum normalisasi",
         "output": "harga dalam Rupiah",
         "parameter_terbaik": final_search.best_params_,

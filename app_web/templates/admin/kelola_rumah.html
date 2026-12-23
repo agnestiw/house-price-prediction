@@ -163,9 +163,9 @@
           <td class="text-end small">{{ r.luas_tanah|int }} / {{ r.luas_bangunan|int }} m²</td>
           <td>{{ r.legalitas }}</td>
           <td class="small">
-            {% if r.id_iklan %}
-              <span class="badge bg-info text-dark">Iklan #{{ r.id_iklan }}</span>
-            {% elif r.id_admin %}
+            {% if r.sumber == 'iklan_terjual' or r.id_iklan %}
+              <span class="badge bg-info text-dark">Iklan {{ ('#' ~ r.id_iklan) if r.id_iklan else 'Terjual' }}</span>
+            {% elif r.sumber == 'input_admin' or r.id_admin %}
               <span class="badge bg-primary">Admin</span>
             {% else %}
               <span class="badge bg-secondary">Dataset Awal</span>

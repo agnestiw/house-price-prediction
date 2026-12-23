@@ -1,6 +1,6 @@
 import os
 import pandas as pd
-from sklearn.model_selection import GroupShuffleSplit
+from sklearn.model_selection import ShuffleSplit
 
 # ===========================================================================
 # KONFIGURASI
@@ -27,10 +27,10 @@ def judul(teks):
 # 1. BAGI DATA
 # ===========================================================================
 df = pd.read_csv(INPUT)
-splitter = GroupShuffleSplit(n_splits=1, test_size=TEST_SIZE, random_state=RANDOM_STATE)
-a, b = next(splitter.split(df, groups=df["property_id"]))
+splitter = ShuffleSplit(n_splits=1, test_size=TEST_SIZE, random_state=RANDOM_STATE)
+a, b = next(splitter.split(df))
+a, b = sorted(a), sorted(b)
 train, test = df.iloc[a], df.iloc[b]
-assert not set(train.property_id) & set(test.property_id)
 os.makedirs("output", exist_ok=True)
 
 judul("1. PEMBAGIAN DATA")

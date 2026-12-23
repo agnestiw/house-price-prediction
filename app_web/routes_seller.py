@@ -58,7 +58,8 @@ def api_rekomendasi_harga():
     try:
         kec_row, tahun = _get_kecamatan_ekonomi_row(id_kec)
         ref_key = current_app.config["REFERENCE_MODEL"]
-        harga_prediksi = model_registry.predict_single_kecamatan(specs, kec_row, model_key=ref_key)
+        pred = model_registry.predict_single_kecamatan_all(specs, kec_row, reference_key=ref_key)
+        harga_prediksi = pred["reference"]
         harga_iklan = request.form.get("harga_iklan", type=float)
         diff = None
         if harga_iklan and harga_iklan > 0:
@@ -71,9 +72,15 @@ def api_rekomendasi_harga():
             "ok": True,
             "harga_prediksi": harga_prediksi,
             "harga_prediksi_fmt": format_rupiah(harga_prediksi),
+            "random_forest_fmt": format_rupiah(pred["random_forest"]),
+            "xgboost_fmt": format_rupiah(pred["xgboost"]),
+            "lightgbm_fmt": format_rupiah(pred["lightgbm"]),
+            "average_fmt": format_rupiah(pred["average"]),
+            "min_fmt": format_rupiah(pred["min"]),
+            "max_fmt": format_rupiah(pred["max"]),
             "tahun": tahun,
             "kecamatan": kec_row["nama_kecamatan"],
-            "model": ref_key,
+            "model": pred["reference_key"],
             "diff": diff,
         })
     except Exception as exc:
@@ -96,7 +103,8 @@ def pasang_iklan():
     except DatabaseUnavailableError as exc:
         db_error = str(exc)
 
-    eval_metrics = model_registry.get_eval_metrics().get(current_app.config["REFERENCE_MODEL"])
+    all_eval_metrics = model_registry.get_eval_metrics()
+    eval_metrics = all_eval_metrics.get("lightgbm") or next(iter(all_eval_metrics.values()), None)
 
     if request.method == "POST":
         form_values = request.form.to_dict()
@@ -130,7 +138,8 @@ def pasang_iklan():
             try:
                 kec_row, _ = _get_kecamatan_ekonomi_row(id_kecamatan)
                 ref_key = current_app.config["REFERENCE_MODEL"]
-                harga_prediksi = model_registry.predict_single_kecamatan(specs, kec_row, model_key=ref_key)
+                pred = model_registry.predict_single_kecamatan_all(specs, kec_row, reference_key=ref_key)
+                harga_prediksi = pred["reference"]
 
                 fotos = request.files.getlist("foto")
                 saved_fotos = []
@@ -156,16 +165,18 @@ def pasang_iklan():
                             luas_tanah, luas_bangunan, jumlah_kamar_tidur, jumlah_kamar_mandi,
                             jumlah_lantai, lebar_jalan_depan, legalitas, daya_listrik, kpr,
                             harga_iklan, komisi_persen, harga_prediksi,
+                            harga_prediksi_rf, harga_prediksi_xgb, harga_prediksi_lgbm,
                             status_verifikasi, status_penjualan
-                        ) VALUES (%s, %s, %s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'menunggu', 'tersedia')
+                        ) VALUES (%s, %s, %s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'menunggu', 'tersedia')
                         """,
                         (
                             id_kecamatan, id_penjual, id_agen, judul_iklan, deskripsi,
-                            specs["luas_tanah"], specs["luas_bangunan"],
+                            round(specs["luas_tanah"]), round(specs["luas_bangunan"]),
                             specs["jumlah_kamar_tidur"], specs["jumlah_kamar_mandi"],
                             specs["jumlah_lantai"], specs["lebar_jalan_depan"],
                             specs["legalitas"], specs["daya_listrik"], specs["kpr"],
                             harga_iklan, komisi_persen, harga_prediksi,
+                            pred["random_forest"], pred["xgboost"], pred["lightgbm"],
                         ),
                     )
                     id_iklan = cur.lastrowid
@@ -198,6 +209,7 @@ def pasang_iklan():
         sertifikat_choices=SERTIFIKAT_CHOICES,
         kpr_choices=KPR_CHOICES,
         lebar_jalan_choices=LEBAR_JALAN_CHOICES,
+        all_eval_metrics=all_eval_metrics,
         eval_metrics=eval_metrics,
         ref_model=current_app.config["REFERENCE_MODEL"],
         db_error=db_error,
@@ -308,7 +320,8 @@ def edit_iklan(id_iklan):
             try:
                 kec_row, _ = _get_kecamatan_ekonomi_row(id_kecamatan)
                 ref_key = current_app.config["REFERENCE_MODEL"]
-                harga_prediksi = model_registry.predict_single_kecamatan(specs, kec_row, model_key=ref_key)
+                pred = model_registry.predict_single_kecamatan_all(specs, kec_row, reference_key=ref_key)
+                harga_prediksi = pred["reference"]
 
                 saved_fotos = []
                 for f in request.files.getlist("foto"):
@@ -332,15 +345,17 @@ def edit_iklan(id_iklan):
                             jumlah_lantai = %s, lebar_jalan_depan = %s,
                             legalitas = %s, daya_listrik = %s, kpr = %s,
                             harga_iklan = %s, komisi_persen = %s, harga_prediksi = %s,
+                            harga_prediksi_rf = %s, harga_prediksi_xgb = %s, harga_prediksi_lgbm = %s,
                             status_verifikasi = 'menunggu', tanggal_tayang = NULL
                         WHERE id_iklan = %s AND """ + col_where,
                         (
                             id_kecamatan, judul_iklan, deskripsi,
-                            specs["luas_tanah"], specs["luas_bangunan"],
+                            round(specs["luas_tanah"]), round(specs["luas_bangunan"]),
                             specs["jumlah_kamar_tidur"], specs["jumlah_kamar_mandi"],
                             specs["jumlah_lantai"], specs["lebar_jalan_depan"],
                             specs["legalitas"], specs["daya_listrik"], specs["kpr"],
                             harga_iklan, komisi_persen, harga_prediksi,
+                            pred["random_forest"], pred["xgboost"], pred["lightgbm"],
                             id_iklan, uid,
                         ),
                     )
@@ -380,21 +395,30 @@ def tandai_terjual(id_iklan):
     user = current_user()
     col_where, uid = _ownership_where(user)
 
+    harga_terjual_in = request.form.get("harga_terjual", type=float)
+
     with db_transaction() as (cur, _):
         cur.execute(f"SELECT id_iklan, harga_iklan, status_verifikasi FROM iklan WHERE id_iklan = %s AND {col_where}", (id_iklan, uid))
         row = cur.fetchone()
         if not row:
             abort(404)
+        harga_final = harga_terjual_in if (harga_terjual_in and harga_terjual_in > 0) else float(row["harga_iklan"])
         cur.execute(
-            f"UPDATE iklan SET status_penjualan = 'terjual', tanggal_terjual = NOW() WHERE id_iklan = %s AND {col_where}",
-            (id_iklan, uid),
+            f"""
+            UPDATE iklan
+            SET status_penjualan = 'terjual',
+                tanggal_terjual = NOW(),
+                harga_terjual = %s
+            WHERE id_iklan = %s AND {col_where}
+            """,
+            (harga_final, id_iklan, uid),
         )
         cur.execute(
             """
             INSERT INTO riwayat_iklan (id_iklan, aktivitas, harga, status, keterangan)
             VALUES (%s, 'Tandai Terjual', %s, %s, 'Pemasang menandai properti telah terjual.')
             """,
-            (id_iklan, row["harga_iklan"], row["status_verifikasi"]),
+            (id_iklan, harga_final, row["status_verifikasi"]),
         )
     flash("Status penjualan iklan diperbarui menjadi Terjual.", "success")
     return redirect(url_for("seller.kelola_iklan"))

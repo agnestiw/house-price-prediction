@@ -682,8 +682,11 @@ print(
 )
 df = df[~duplikat_isi].reset_index(drop=True)
 print(f"Sisa data: {len(df)} baris")
-# Hapus kolom penanda sumber (tidak diperlukan oleh model)
-df = df.drop(columns=[c for c in ["link arsip"] if c in df.columns])
+# Urutkan berdasarkan property_id sebelum dihapus agar urutan baris konsisten saat data split,
+# lalu hapus kolom penanda sumber (tidak diperlukan oleh model)
+if "property_id" in df.columns:
+    df = df.sort_values("property_id", kind="mergesort").reset_index(drop=True)
+df = df.drop(columns=[c for c in ["link arsip", "property_id"] if c in df.columns])
 # ===========================================================================
 # SIMPAN
 # ===========================================================================

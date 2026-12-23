@@ -60,8 +60,15 @@
       <div class="h3 fw-bold text-primary mb-3">{{ iklan.harga_iklan|rupiah }}</div>
 
       <div class="p-3 rounded bg-light mb-3 small">
-        <div class="fw-semibold mb-1">Perbandingan terhadap Prediksi Model (LightGBM)</div>
-        <div>Harga Acuan Model: <strong>{{ iklan.harga_prediksi|rupiah }}</strong></div>
+        <div class="fw-semibold mb-1">Perbandingan terhadap Prediksi 3 Model</div>
+        <div>Harga Acuan Utama: <strong>{{ iklan.harga_prediksi|rupiah }}</strong></div>
+        {% if iklan.harga_prediksi_rf and iklan.harga_prediksi_xgb and iklan.harga_prediksi_lgbm %}
+        <div class="text-muted my-1">
+          Random Forest: <strong>{{ iklan.harga_prediksi_rf|rupiah }}</strong><br>
+          XGBoost: <strong>{{ iklan.harga_prediksi_xgb|rupiah }}</strong><br>
+          LightGBM: <strong>{{ iklan.harga_prediksi_lgbm|rupiah }}</strong>
+        </div>
+        {% endif %}
         <div>
           Selisih:
           <strong class="text-{{ 'danger' if diff.arah == 'di atas' else 'success' }}">
