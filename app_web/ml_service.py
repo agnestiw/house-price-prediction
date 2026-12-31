@@ -531,8 +531,8 @@ def train_candidate_models(
         "random_forest": (
             "Random Forest",
             RandomForestRegressor(
-                n_estimators=500, max_depth=None, min_samples_leaf=1,
-                max_features=0.2, bootstrap=False, random_state=42, n_jobs=-1,
+                n_estimators=300, max_depth=20, min_samples_leaf=2,
+                max_features=0.35, bootstrap=False, random_state=42, n_jobs=-1,
             ),
             False,
             numeric_fe_5,
@@ -540,10 +540,10 @@ def train_candidate_models(
         "xgboost": (
             "XGBoost",
             XGBRegressor(
-                objective="reg:squarederror", n_estimators=600, max_depth=4,
-                min_child_weight=2, gamma=0.1, learning_rate=0.04,
-                subsample=0.95, colsample_bytree=0.9, reg_alpha=1,
-                reg_lambda=2, random_state=42, n_jobs=-1,
+                objective="reg:squarederror", n_estimators=400, max_depth=6,
+                min_child_weight=1, gamma=0, learning_rate=0.03,
+                subsample=0.95, colsample_bytree=0.5, reg_alpha=1,
+                reg_lambda=10, random_state=42, n_jobs=-1,
             ),
             False,
             numeric_fe_5,
@@ -551,10 +551,10 @@ def train_candidate_models(
         "lightgbm": (
             "LightGBM",
             LGBMRegressor(
-                n_estimators=500, num_leaves=31, max_depth=12,
-                min_child_samples=20, learning_rate=0.08, subsample=1.0,
-                colsample_bytree=0.9, reg_lambda=1, reg_alpha=0.1,
-                random_state=42, n_jobs=-1, verbosity=-1,
+                n_estimators=500, num_leaves=50, max_depth=5,
+                min_child_samples=5, learning_rate=0.08, subsample=0.9,
+                subsample_freq=1, colsample_bytree=0.6, reg_lambda=0,
+                reg_alpha=0.5, random_state=42, n_jobs=-1, verbosity=-1,
             ),
             True,
             numeric_fe_7,

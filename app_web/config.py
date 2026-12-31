@@ -9,11 +9,21 @@ load_dotenv(BASE_DIR / ".env")
 def _resolve_cfg_path(env_key: str, default_rel: Path) -> Path:
     raw = os.environ.get(env_key)
     if not raw:
-        return (BASE_DIR.parent / default_rel).resolve()
-    p = Path(raw)
-    if not p.is_absolute():
-        p = BASE_DIR / p
-    return p.resolve()
+        cand = BASE_DIR.parent / default_rel
+    else:
+        p = Path(raw)
+        cand = p if p.is_absolute() else (BASE_DIR / p)
+    if not cand.exists():
+        # Fallback lintas OS (case-sensitive Linux/Colab vs macOS/Windows: Output vs output)
+        parts = list(cand.parts)
+        for idx, part in enumerate(parts):
+            if part in ("Output", "output"):
+                alt_parts = list(parts)
+                alt_parts[idx] = "output" if part == "Output" else "Output"
+                alt = Path(*alt_parts)
+                if alt.exists():
+                    return alt.resolve()
+    return cand.resolve()
 
 
 class Config:

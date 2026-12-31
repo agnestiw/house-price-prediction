@@ -46,7 +46,19 @@ SIMPAN_DETAIL = False
 
 warnings.filterwarnings("ignore", message="The total space of parameters")
 
-N_JOBS_SEARCH = -1
+def _jumlah_worker_aman():
+    """Jumlah proses paralel yang aman: maks. separuh core & ±1 GB RAM/worker."""
+    worker = max(1, (os.cpu_count() or 2) // 2)
+    try:
+        import psutil
+        ram_gb = psutil.virtual_memory().available / 1024 ** 3
+        worker = min(worker, max(1, int(ram_gb // 1.0)))
+    except ImportError:
+        pass
+    return worker
+
+
+N_JOBS_SEARCH = int(os.environ.get("N_JOBS_SEARCH", _jumlah_worker_aman()))
 
 INPUT_TRAIN = Path("output/data_train.csv")
 INPUT_TEST = Path("output/data_test.csv")
@@ -358,64 +370,64 @@ def main():
     }
 
     # -------------------------------------------------------------------
-    # A. NESTED CROSS-VALIDATION
+    # A. NESTED CROSS-VALIDATION (OPSIONAL JIKA SIMPAN_DETAIL=True)
     # -------------------------------------------------------------------
 
-    judul(f"NESTED CV — {NAMA_MODEL}")
+    if SIMPAN_DETAIL:
+        judul(f"NESTED CV — {NAMA_MODEL}")
 
-    fold_rows = []
-    oof_predictions = np.full(len(X), np.nan)
+        fold_rows = []
+        oof_predictions = np.full(len(X), np.nan)
 
-    for fold, (idx_train, idx_valid) in enumerate(outer_splits, start=1):
-        print(
-            f"\n{NAMA_MODEL} | outer fold {fold}/{FOLDS}: "
-            "mencari parameter...",
-            flush=True,
-        )
+        for fold, (idx_train, idx_valid) in enumerate(outer_splits, start=1):
+            print(
+                f"\n{NAMA_MODEL} | outer fold {fold}/{FOLDS}: "
+                "mencari parameter...",
+                flush=True,
+            )
 
-        search = RandomizedSearchCV(
-            estimator=pipeline,
-            param_distributions=parameter_space,
-            n_iter=N_ITER,
-            scoring="r2",
-            cv=inner_splits_per_fold[fold - 1],
-            refit=True,
-            random_state=SEED,
-            n_jobs=N_JOBS_SEARCH,
-            error_score="raise",
-            return_train_score=True,
-        )
+            search = RandomizedSearchCV(
+                estimator=pipeline,
+                param_distributions=parameter_space,
+                n_iter=N_ITER,
+                scoring="r2",
+                cv=inner_splits_per_fold[fold - 1],
+                refit=True,
+                random_state=SEED,
+                n_jobs=N_JOBS_SEARCH,
+                error_score="raise",
+                return_train_score=True,
+            )
 
-        search.fit(X.iloc[idx_train], y.iloc[idx_train])
+            search.fit(X.iloc[idx_train], y.iloc[idx_train])
 
-        pred_train = search.predict(X.iloc[idx_train])
-        pred_valid = search.predict(X.iloc[idx_valid])
+            pred_train = search.predict(X.iloc[idx_train])
+            pred_valid = search.predict(X.iloc[idx_valid])
 
-        oof_predictions[idx_valid] = pred_valid
+            oof_predictions[idx_valid] = pred_valid
 
-        metrics_train = hitung_metrik(y.iloc[idx_train], pred_train)
-        metrics_valid = hitung_metrik(y.iloc[idx_valid], pred_valid)
+            metrics_train = hitung_metrik(y.iloc[idx_train], pred_train)
+            metrics_valid = hitung_metrik(y.iloc[idx_valid], pred_valid)
 
-        row = {
-            "fold": fold,
-            "jumlah_training": len(idx_train),
-            "jumlah_validasi": len(idx_valid),
-            "R2_training": metrics_train["R2"],
-            **metrics_valid,
-            "gap_R2": metrics_train["R2"] - metrics_valid["R2"],
-        }
+            row = {
+                "fold": fold,
+                "jumlah_training": len(idx_train),
+                "jumlah_validasi": len(idx_valid),
+                "R2_training": metrics_train["R2"],
+                **metrics_valid,
+                "gap_R2": metrics_train["R2"] - metrics_valid["R2"],
+            }
 
-        fold_rows.append(row)
+            fold_rows.append(row)
 
-        print(
-            f"{NAMA_MODEL} | fold {fold} | "
-            f"R² train: {row['R2_training']:.4f} | "
-            f"R² validasi: {row['R2']:.4f} | "
-            f"RMSE: Rp {row['RMSE']:,.0f}",
-            flush=True,
-        )
+            print(
+                f"{NAMA_MODEL} | fold {fold} | "
+                f"R² train: {row['R2_training']:.4f} | "
+                f"R² validasi: {row['R2']:.4f} | "
+                f"RMSE: Rp {row['RMSE']:,.0f}",
+                flush=True,
+            )
 
-        if SIMPAN_DETAIL:
             tabel_prediksi(
                 y.iloc[idx_valid],
                 pred_valid, fold=fold,
@@ -426,29 +438,14 @@ def main():
                 index=False,
             )
 
-    folds = pd.DataFrame(fold_rows)
-
-    if SIMPAN_DETAIL:
+        folds = pd.DataFrame(fold_rows)
         folds.to_csv(DETAIL / f"{NAMA_MODEL}_nested_cv.csv", index=False)
 
-    oof_metrics = hitung_metrik(y, oof_predictions)
-
-    if SIMPAN_DETAIL:
         tabel_prediksi(
             y, oof_predictions, fold=fold_assignment,
         ).to_csv(
             DETAIL / f"{NAMA_MODEL}_oof_prediksi.csv", index=False,
         )
-
-    cv_summary = {
-        "Model": NAMA_MODEL,
-        "R2_CV": folds["R2"].mean(),
-        "R2_std": folds["R2"].std(),
-        "R2_min": folds["R2"].min(),
-        "R2_max": folds["R2"].max(),
-        "R2_OOF": oof_metrics["R2"],
-        "RMSE_OOF": oof_metrics["RMSE"],
-    }
 
     # -------------------------------------------------------------------
     # B. TUNING FINAL PADA SELURUH DATA TRAINING
@@ -468,7 +465,7 @@ def main():
         random_state=SEED,
         n_jobs=N_JOBS_SEARCH,
         error_score="raise",
-        return_train_score=True,
+        return_train_score=SIMPAN_DETAIL,
     )
 
     final_search.fit(X, y)

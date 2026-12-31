@@ -10,13 +10,13 @@ Pastikan file berikut tersedia (lokasi default relatif terhadap `app_web/`, dapa
 
 | Kebutuhan | Lokasi Default | Keterangan |
 |---|---|---|
-| Model Random Forest | `../Output/pemodelan/model_random_forest.pkl` | Pipeline final (`predict()` -> Rupiah) |
-| Model XGBoost | `../Output/pemodelan/model_xgboost.pkl` | Pipeline final (`predict()` -> Rupiah) |
-| Model LightGBM | `../Output/pemodelan/model_lightgbm.pkl` | Pipeline final (`predict()` -> Rupiah, internal `log1p/expm1`) |
-| Evaluasi Testing | `../Output/pemodelan/hasil_evaluasi_*.csv` | R², MAE, RMSE, MAPE aktual |
+| Model Random Forest | `../output/pemodelan/model_random_forest.pkl` | Pipeline final (`predict()` -> Rupiah) |
+| Model XGBoost | `../output/pemodelan/model_xgboost.pkl` | Pipeline final (`predict()` -> Rupiah) |
+| Model LightGBM | `../output/pemodelan/model_lightgbm.pkl` | Pipeline final (`predict()` -> Rupiah, internal `log1p/expm1`) |
+| Evaluasi Testing | `../output/pemodelan/hasil_evaluasi_*.csv` | R², MAE, RMSE, MAPE aktual |
 | Data Eksternal | `../dataset_eksternal.csv` | Data 31 kecamatan Surabaya per tahun (2024–2026) |
-| Dataset Latih & Uji | `../Output/data_train.csv`, `../Output/data_test.csv` | Untuk fitur pelatihan ulang kandidat di panel Admin |
-| Dataset Preprocessed | `../Output/preprocessing/hasil-preprocessed.csv` | Untuk impor awal tabel `rumah` |
+| Dataset Latih & Uji | `../output/data_train.csv`, `../output/data_test.csv` | Untuk fitur pelatihan ulang kandidat di panel Admin |
+| Dataset Preprocessed | `../output/preprocessing/hasil-preprocessed.csv` | Untuk impor awal tabel `rumah` |
 
 ### Kontrak Fitur Model Final
 Ketiga model menerima **16 fitur mentah** dalam urutan berikut:

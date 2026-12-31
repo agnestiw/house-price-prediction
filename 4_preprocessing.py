@@ -45,11 +45,24 @@ NILAI_NAN_KHUSUS = {"daya listrik": {"lainnya"}}  # nilai tertentu per kolom -> 
 BATAS_WAJAR = {
     "luas tanah": (10, None),  # m2; di bawah 10 m2 dianggap salah input
     "luas bangunan": (15, None),  # m2; rumah terkecil umumnya tipe 21
-    "kamar tidur": (1, None),
-    "kamar mandi": (1, None),
+    "kamar tidur": (1, 12),  # rumah tinggal wajar maks. 12 KT; >12 umumnya kos/asrama -> NaN
+    "kamar mandi": (1, 12),  # rumah tinggal wajar maks. 12 KM; >12 umumnya kos/asrama -> NaN
     "jumlah lantai": (1, 5),
     "daya listrik": (450, 200000),  # watt; golongan PLN rumah tangga terkecil 450 VA
 }
+# Filter ruang lingkup rumah tinggal & konsistensi fisik/harga per kecamatan
+POLA_NON_HUNIAN = (
+    r"\b(?:kos|kost|indekos|kosan|homestay|penginapan|guest\s*house"
+    r"|ruko|gudang|pabrik|apartemen|hotel|gedung|kantor)\b"
+)
+POLA_TANAH_SAJA = r"\b(?:kavling|kav|tanah)\b"
+POLA_SEWA = r"\b(?:sewa|disewakan|kontrak|dikontrakkan)\b"
+POLA_JUAL = r"\b(?:jual|dijual)\b"
+RASIO_LB_MAKS_PER_LANTAI = 2.0  # LB > LT x lantai x 2.0 dianggap salah ketik dimensi
+RASIO_LB_MIN_THD_LT = 0.15      # LB < 15% LT (lahan kosong sangat luas / salah ketik LT)
+LUAS_TANAH_MAKS_TANPA_LB = 500  # m2; LT > 500 m2 dengan LB kosong umumnya kavling tanah
+IQR_K_RASIO_HARGA = 2.0         # batas IQR log(harga / estimasi nilai dasar) per kecamatan
+BIAYA_BANGUNAN_ACUAN = 5_000_000  # Rp/m2 acuan konstruksi dasar untuk rasio kewajaran harga
 # b. outlier
 KOLOM_OUTLIER = ["harga", "luas tanah", "luas bangunan"]  # dideteksi dengan IQR
 # Capping tidak diterapkan: capping menyamakan luas rumah-rumah besar sehingga model tidak
@@ -281,6 +294,26 @@ else:
     n = len(df)
     df = df.drop_duplicates().reset_index(drop=True)
     print(f"Data duplikat dihapus: {n - len(df)} baris")
+print(f"Sisa data: {len(df)} baris")
+# ===========================================================================
+# a.1b PENYARINGAN LISTING NON-RUMAH TINGGAL & SEWA MURNI
+# ===========================================================================
+judul("a.1b PENYARINGAN LISTING NON-RUMAH TINGGAL (kos/ruko/gudang/kavling/sewa)")
+if "judul" in df.columns:
+    judul_kecil = df["judul"].fillna("").str.lower()
+    bukan_rumah = (
+        judul_kecil.str.contains(POLA_NON_HUNIAN, regex=True)
+        | (
+            judul_kecil.str.contains(POLA_TANAH_SAJA, regex=True)
+            & ~judul_kecil.str.contains(r"\brumah\b", regex=True)
+        )
+        | (
+            judul_kecil.str.contains(POLA_SEWA, regex=True)
+            & ~judul_kecil.str.contains(POLA_JUAL, regex=True)
+        )
+    )
+    print(f"Listing non-rumah tinggal / murni sewa dihapus: {int(bukan_rumah.sum())} baris")
+    df = df[~bukan_rumah].reset_index(drop=True)
 print(f"Sisa data: {len(df)} baris")
 # ===========================================================================
 # a.2 PENGHAPUSAN ATRIBUT
@@ -591,6 +624,40 @@ wajib = ada(df, HAPUS_JIKA_KOSONG)
 n = len(df)
 df = df.dropna(subset=wajib).reset_index(drop=True)
 print(f"\nBaris dihapus karena {wajib} kosong: {n - len(df)} (sisa {len(df)})")
+# Penyaringan anomali fisik (salah ketik LT/LB atau kavling) & kewajaran harga/luas per kecamatan
+lantai_acuan = (
+    df["jumlah lantai"].fillna(2).clip(lower=1)
+    if "jumlah lantai" in df.columns
+    else 2
+)
+anomali_fisik = (
+    (df["luas bangunan"] > df["luas tanah"] * lantai_acuan * RASIO_LB_MAKS_PER_LANTAI)
+    | (df["luas bangunan"] < df["luas tanah"] * RASIO_LB_MIN_THD_LT)
+    | (df["luas tanah"].isna() & df["luas bangunan"].isna())
+    | (df["luas bangunan"].isna() & (df["luas tanah"] > LUAS_TANAH_MAKS_TANPA_LB))
+)
+lt_acuan = df["luas tanah"].fillna(df["luas tanah"].median())
+lb_acuan = df["luas bangunan"].fillna(df["luas bangunan"].median())
+ntz_acuan = df["Nilai Tanah Zona"].fillna(df["Nilai Tanah Zona"].median())
+nilai_dasar = lt_acuan * ntz_acuan + lb_acuan * BIAYA_BANGUNAN_ACUAN
+log_rasio_harga = np.log(df["harga"] / nilai_dasar)
+
+
+def _outlier_rasio_kecamatan(s):
+    q1, q3 = s.quantile([0.25, 0.75])
+    iqr = q3 - q1
+    return (s < q1 - IQR_K_RASIO_HARGA * iqr) | (s > q3 + IQR_K_RASIO_HARGA * iqr)
+
+
+anomali_rasio = log_rasio_harga.groupby(df["kecamatan"]).transform(_outlier_rasio_kecamatan)
+anomali_total = anomali_fisik | anomali_rasio
+print(
+    f"Baris anomali dihapus: {int(anomali_total.sum())} "
+    f"(dimensi fisik tidak konsisten: {int(anomali_fisik.sum())}, "
+    f"rasio harga/luas ekstrem di kecamatannya: {int((anomali_rasio & ~anomali_fisik).sum())}) "
+    f"-> sisa {int((~anomali_total).sum())}"
+)
+df = df[~anomali_total].reset_index(drop=True)
 isi = []
 # Imputasi numerik dipelajari dalam pipeline model, bukan seluruh dataset.
 for kol in ada(df, ISI_MEDIAN + ["daya listrik"]):
