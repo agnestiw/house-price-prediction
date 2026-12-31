@@ -4,14 +4,27 @@
 Menggunakan GridSearchCV (exhaustive) alih-alih RandomizedSearchCV
 agar seluruh kombinasi parameter dinilai secara menyeluruh.
 predict() langsung menghasilkan harga dalam Rupiah.
+
+Versi teroptimasi (hasil identik dengan GridSearchCV standar):
+- Jumlah proses paralel dibatasi sesuai CPU & RAM agar PC tidak hang/crash.
+- Preprocessing tiap fold dihitung sekali saja (bukan 200x).
+- n_estimators 300 dan 500 dievaluasi dengan warm_start: 300 pohon pertama
+  dari hutan 500 pohon identik dengan hutan 300 pohon (random_state sama),
+  sehingga 300 pohon tidak perlu dilatih ulang.
+- Skor training (return_train_score) hanya dihitung jika SIMPAN_DETAIL=True.
+- Hutan tiap fold langsung dibuang setelah dinilai sehingga RAM tetap rendah.
 """
+import gc
 import os
+import time
 import warnings
 from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
+from joblib import Parallel, delayed
+from scipy.stats import rankdata
 
 from sklearn.base import BaseEstimator, TransformerMixin, clone
 from sklearn.compose import ColumnTransformer
@@ -23,7 +36,7 @@ from sklearn.metrics import (
     mean_squared_error,
     r2_score,
 )
-from sklearn.model_selection import KFold, GridSearchCV
+from sklearn.model_selection import KFold, ParameterGrid
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
@@ -40,7 +53,25 @@ SIMPAN_DETAIL = False
 
 warnings.filterwarnings("ignore", message="The total space of parameters")
 
-N_JOBS_SEARCH = -1
+
+def _jumlah_worker_aman():
+    """Jumlah proses paralel yang aman: maks. separuh core & ±1 GB RAM/worker."""
+    worker = max(1, (os.cpu_count() or 2) // 2)
+
+    try:
+        import psutil
+
+        ram_gb = psutil.virtual_memory().available / 1024 ** 3
+        worker = min(worker, max(1, int(ram_gb // 1.0)))
+    except ImportError:
+        pass
+
+    return worker
+
+
+# Bisa di-override: RF_N_JOBS=2 python3 8a_pemodelan_random_forest.py
+N_JOBS_SEARCH = int(os.environ.get("RF_N_JOBS", _jumlah_worker_aman()))
+N_JOBS_REFIT = N_JOBS_SEARCH
 
 INPUT_TRAIN = Path("output/data_train.csv")
 INPUT_TEST = Path("output/data_test.csv")
@@ -262,6 +293,136 @@ def konfigurasi_baseline():
 
 
 # ===========================================================================
+# 4b. GRID SEARCH HEMAT MEMORI (HASIL IDENTIK DENGAN GridSearchCV)
+# ===========================================================================
+
+def _evaluasi_kandidat(X_tr, y_tr, X_va, y_va, params_dasar, daftar_n,
+                       hitung_train):
+    """Melatih satu konfigurasi pada satu fold untuk semua n_estimators.
+
+    warm_start menambah pohon secara bertahap; pohon ke-1..300 identik dengan
+    hutan 300 pohon yang dilatih dari nol (random_state sama).
+    """
+    model = RandomForestRegressor(
+        random_state=SEED, n_jobs=1, warm_start=True, **params_dasar,
+    )
+    hasil = {}
+
+    for n in sorted(daftar_n):
+        mulai = time.perf_counter()
+        model.set_params(n_estimators=n)
+        model.fit(X_tr, y_tr)
+        waktu_fit = time.perf_counter() - mulai
+
+        mulai = time.perf_counter()
+        skor_test = r2_score(y_va, model.predict(X_va))
+        waktu_skor = time.perf_counter() - mulai
+
+        skor_train = (
+            r2_score(y_tr, model.predict(X_tr)) if hitung_train else np.nan
+        )
+        hasil[n] = (skor_test, skor_train, waktu_fit, waktu_skor)
+
+    del model
+    gc.collect()
+    return hasil
+
+
+def grid_search_hemat(pipeline_pre, X, y, cv_splits, parameter_space,
+                      n_jobs, hitung_train=False):
+    """Setara GridSearchCV(scoring='r2', refit=False) untuk pipeline RF.
+
+    Mengembalikan (best_params, best_score, cv_results) dengan urutan kandidat,
+    ranking, dan tie-breaking yang sama persis dengan GridSearchCV.
+    """
+    kandidat = list(ParameterGrid(parameter_space))
+    kunci_n = "model__n_estimators"
+
+    # Kelompokkan kandidat yang hanya berbeda pada n_estimators.
+    grup = {}
+
+    for i, params in enumerate(kandidat):
+        dasar = tuple(sorted(
+            (k, v) for k, v in params.items() if k != kunci_n
+        ))
+        grup.setdefault(dasar, []).append((i, params[kunci_n]))
+
+    # Preprocessing per fold cukup dihitung sekali.
+    data_fold = []
+
+    for idx_train, idx_valid in cv_splits:
+        pre = clone(pipeline_pre)
+        X_tr = pre.fit_transform(X.iloc[idx_train], y.iloc[idx_train])
+        X_va = pre.transform(X.iloc[idx_valid])
+        data_fold.append(
+            (X_tr, y.iloc[idx_train], X_va, y.iloc[idx_valid])
+        )
+
+    tugas = [
+        (f, dasar)
+        for f in range(len(cv_splits))
+        for dasar in grup
+    ]
+
+    keluaran = Parallel(n_jobs=n_jobs, pre_dispatch="n_jobs")(
+        delayed(_evaluasi_kandidat)(
+            *data_fold[f],
+            {k.replace("model__", ""): v for k, v in dasar},
+            [n for _, n in grup[dasar]],
+            hitung_train,
+        )
+        for f, dasar in tugas
+    )
+
+    n_kand, n_fold = len(kandidat), len(cv_splits)
+    test = np.full((n_kand, n_fold), np.nan)
+    train = np.full((n_kand, n_fold), np.nan)
+    t_fit = np.full((n_kand, n_fold), np.nan)
+    t_skor = np.full((n_kand, n_fold), np.nan)
+
+    for (f, dasar), hasil in zip(tugas, keluaran):
+        for i, n in grup[dasar]:
+            test[i, f], train[i, f], t_fit[i, f], t_skor[i, f] = hasil[n]
+
+    del data_fold, keluaran
+    gc.collect()
+
+    # Ranking persis seperti GridSearchCV._format_results.
+    rata_test = np.average(test, axis=1)
+    rank = rankdata(-rata_test, method="min").astype(np.int32, copy=False)
+    best_index = int(rank.argmin())
+
+    cv_results = {
+        "mean_fit_time": t_fit.mean(axis=1),
+        "std_fit_time": t_fit.std(axis=1),
+        "mean_score_time": t_skor.mean(axis=1),
+        "std_score_time": t_skor.std(axis=1),
+    }
+    semua_kunci = sorted({k for p in kandidat for k in p})
+
+    for k in semua_kunci:
+        cv_results[f"param_{k}"] = [p.get(k) for p in kandidat]
+
+    cv_results["params"] = kandidat
+
+    for f in range(n_fold):
+        cv_results[f"split{f}_test_score"] = test[:, f]
+
+    cv_results["mean_test_score"] = rata_test
+    cv_results["std_test_score"] = test.std(axis=1)
+    cv_results["rank_test_score"] = rank
+
+    if hitung_train:
+        for f in range(n_fold):
+            cv_results[f"split{f}_train_score"] = train[:, f]
+
+        cv_results["mean_train_score"] = np.average(train, axis=1)
+        cv_results["std_train_score"] = train.std(axis=1)
+
+    return kandidat[best_index], rata_test[best_index], cv_results
+
+
+# ===========================================================================
 # 5. PROSES UTAMA
 # ===========================================================================
 
@@ -364,36 +525,48 @@ def main():
         flush=True,
     )
 
-    final_search = GridSearchCV(
-        estimator=pipeline,
-        param_grid=parameter_space,
-        scoring="r2",
-        cv=cv_splits,
-        refit=True,
+    best_params, best_score, cv_results = grid_search_hemat(
+        pipeline_pre=Pipeline(pipeline.steps[:-1]),
+        X=X,
+        y=y,
+        cv_splits=cv_splits,
+        parameter_space=parameter_space,
         n_jobs=N_JOBS_SEARCH,
-        error_score="raise",
-        return_train_score=True,
+        hitung_train=SIMPAN_DETAIL,
     )
 
-    final_search.fit(X, y)
+    # Tutup worker paralel agar RAM-nya dilepas sebelum refit.
+    try:
+        from joblib.externals.loky import get_reusable_executor
+        get_reusable_executor().shutdown(wait=True)
+    except Exception:
+        pass
+    gc.collect()
 
-    model = final_search.best_estimator_
+    # Refit pada seluruh data training (setara refit=True GridSearchCV).
+    # Pohon dibangun paralel (thread) lalu n_jobs dikembalikan ke 1;
+    # hasil pohon identik karena tiap pohon memakai random_state sendiri.
+    model = clone(pipeline).set_params(**best_params)
+    model.set_params(model__n_jobs=N_JOBS_REFIT)
+    model.fit(X, y)
+    model.set_params(model__n_jobs=1)
 
     print("\nParameter terbaik:")
 
-    for key, value in final_search.best_params_.items():
+    for key, value in best_params.items():
         nama_parameter = key.replace("model__", "")
         print(f"  {nama_parameter:<20}: {value}")
 
     print(
         f"R² CV terbaik untuk pemilihan parameter final: "
-        f"{final_search.best_score_:.4f}"
+        f"{best_score:.4f}"
     )
 
     if SIMPAN_DETAIL:
-        pd.DataFrame(final_search.cv_results_).to_csv(
+        pd.DataFrame(cv_results).to_csv(
             DETAIL / f"{NAMA_MODEL}_tuning.csv", index=False,
         )
+    del cv_results
 
     # -------------------------------------------------------------------
     # C. SIMPAN MODEL
@@ -410,7 +583,7 @@ def main():
         "target_transform_internal": "none",
         "input": "fitur hasil preprocessing dan encoding sebelum normalisasi",
         "output": "harga dalam Rupiah",
-        "parameter_terbaik": final_search.best_params_,
+        "parameter_terbaik": best_params,
         "metode_tuning": "GridSearchCV (exhaustive)",
         "seed": SEED,
     }
@@ -426,6 +599,8 @@ def main():
         loaded["model"].predict(contoh_input),
         model.predict(contoh_input),
     )
+    del loaded  # lepas salinan model (±300 MB) dari RAM
+    gc.collect()
 
     print(f"Model tersimpan dan diverifikasi: {model_path}", flush=True)
 
